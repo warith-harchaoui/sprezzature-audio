@@ -2,6 +2,8 @@
 
 Local-first speech processing for the [sprezzature](https://sprezzature.ai/) stack.
 
+Drop a [⭐️](https://github.com/warith-harchaoui/sprezzature-audio) on GitHub if my help deserves it.
+
 Point it at a recording (a meeting, an interview, a lecture) and it hands back a transcript that says not just *what* was said, but *who* said it and *in which language*, as WebVTT (Web Video Text Tracks, the subtitle file a web page's video player reads) or SRT (SubRip Text, an older subtitle file most desktop video players open) subtitles. It also works the other way: a page of text becomes a narration, a WAV (Waveform Audio File Format, the uncompressed sound file any audio player opens) with its timed track. Everything runs on your own machine: no audio leaves it, and no key to an online API (Application Programming Interface, a paid online service your program would send the audio to) is needed. If you instead need to cut, resample, or clean up the audio signal itself (trim silence, separate a voice from background music), that is a different job, handled by a sibling package, [audio-helper](https://github.com/warith-harchaoui/audio-helper); this package starts once the audio is already usable and asks what was said in it.
 
 ## How it works

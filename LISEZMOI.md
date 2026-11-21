@@ -2,6 +2,8 @@
 
 Traitement local de la parole pour la suite [sprezzature](https://sprezzature.ai/).
 
+Laissez une [⭐️](https://github.com/warith-harchaoui/sprezzature-audio) sur GitHub si mon aide le mérite.
+
 On pointe l'outil vers un enregistrement (une réunion, un entretien, un cours) et il renvoie une transcription qui dit non seulement *ce qui* a été dit, mais *qui* l'a dit et *dans quelle langue*, en sous-titres WebVTT (*Web Video Text Tracks*, le fichier de sous-titres que lit le lecteur vidéo d'une page web) ou SRT (*SubRip Text*, un fichier de sous-titres plus ancien qu'ouvrent la plupart des lecteurs vidéo de bureau). Il travaille aussi dans l'autre sens : une page de texte devient une narration, un WAV (*Waveform Audio File Format*, le fichier son non compressé que tout lecteur audio ouvre) avec sa piste minutée. Tout tourne sur la machine locale : aucun son n'en sort, aucune clé d'API (*Application Programming Interface*, un service en ligne payant auquel votre programme enverrait le son) n'est nécessaire. Pour découper, rééchantillonner ou nettoyer le signal audio lui-même (couper les silences, séparer une voix d'une musique de fond), c'est un autre métier, assuré par un paquet voisin, [audio-helper](https://github.com/warith-harchaoui/audio-helper) ; ce paquet-ci part d'un audio déjà exploitable et se demande ce qui y a été dit.
 
 ## Comment ça marche

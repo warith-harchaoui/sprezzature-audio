@@ -42,6 +42,8 @@ Shell completion:
 
 Run `sprezzature-audio tools` to see which tools are ready on this machine
 and which fail to import. A tool's own flags: `sprezzature-audio TOOL --help`.
+
+⭐️ on GitHub: https://github.com/warith-harchaoui/sprezzature-audio
 """
 
 
