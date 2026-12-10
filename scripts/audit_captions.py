@@ -19,7 +19,8 @@ come from the published style guides rather than from taste:
 ================  =========================================================
 ``cue-overlap``   A cue starts before the previous one ends. Renderers
                   either stack them or drop one; neither is what was meant.
-``cue-reversed``  End before start, or cues out of order.
+``cue-reversed``  End before start, or a cue that starts before the one
+                  written above it.
 ``cue-empty``     A timed cue with no text: a blank box, on screen, timed.
 ``cue-too-fast``  Above the reading-speed ceiling (Netflix TTSG: 17
                   characters per second for adult content).
@@ -63,7 +64,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import click  # noqa: E402
 from _click import run_command, sprezzature_command  # noqa: E402
-from _vtt import Cue, parse  # noqa: E402
+from _vtt import Cue, parse, plain  # noqa: E402
 
 #: Netflix Timed Text Style Guide, adult content. Named rather than inlined
 #: so the next reader knows these are conventions with a source, not numbers
@@ -89,8 +90,17 @@ class Finding:
 
 
 def _characters(cue: Cue) -> int:
-    """Visible characters, which is what a reader actually processes."""
-    return len(re.sub(r"\s+", " ", cue.text).strip())
+    """Visible characters, which is what a reader actually processes.
+
+    Markup is not on screen: ``<i>`` and ``<c.yellow>`` used to count as
+    characters, so a styled cue read as faster and wider than it was.
+    """
+    return len(re.sub(r"\s+", " ", plain(cue.text)).strip())
+
+
+def _visible_lines(cue: Cue) -> list[str]:
+    """The cue's lines as a viewer sees them, markup removed."""
+    return [line for line in (plain(raw).strip() for raw in cue.lines) if line]
 
 
 def audit(
@@ -120,7 +130,21 @@ def audit(
                     f"ends at {cue.end:.3f}s, which is not after it starts",
                 )
             )
-        if previous is not None and cue.start < previous.end:
+        if previous is not None and cue.start < previous.start:
+            # A track whose cues are out of order. The shared reader sorts
+            # by default, which is why this rule never fired until the audit
+            # asked for the file's own order.
+            findings.append(
+                Finding(
+                    "cue-reversed",
+                    index,
+                    cue.start,
+                    f"starts before cue {previous_index}, which comes earlier in "
+                    f"the file; WebVTT wants cues in start order, a strict parser "
+                    f"rejects the track and a lenient one re-sorts it",
+                )
+            )
+        elif previous is not None and cue.start < previous.end:
             findings.append(
                 Finding(
                     "cue-overlap",
@@ -131,7 +155,7 @@ def audit(
                     f"one, and neither is what was meant",
                 )
             )
-        if not cue.text.strip():
+        if not plain(cue.text).strip():
             findings.append(
                 Finding(
                     "cue-empty",
@@ -179,7 +203,8 @@ def audit(
                         f"goes by",
                     )
                 )
-        for line in cue.lines:
+        lines = _visible_lines(cue)
+        for line in lines:
             if len(line) > line_chars:
                 findings.append(
                     Finding(
@@ -192,13 +217,13 @@ def audit(
                     )
                 )
                 break
-        if len(cue.lines) > max_lines:
+        if len(lines) > max_lines:
             findings.append(
                 Finding(
                     "too-many-lines",
                     index,
                     cue.start,
-                    f"{len(cue.lines)} lines in one cue, over {max_lines}; the "
+                    f"{len(lines)} lines in one cue, over {max_lines}; the "
                     f"extra lines cover the picture they are describing",
                 )
             )
@@ -232,35 +257,35 @@ def audit(
 @click.argument("track", type=click.Path(path_type=Path))
 @click.option(
     "--cps",
-    type=float,
+    type=click.FloatRange(min=0, min_open=True),
     default=DEFAULT_CPS,
     metavar="N",
     help=f"Reading-speed ceiling, characters per second (default: {DEFAULT_CPS:.0f}).",
 )
 @click.option(
     "--min-seconds",
-    type=float,
+    type=click.FloatRange(min=0),
     default=DEFAULT_MIN_SECONDS,
     metavar="S",
     help="Shortest a cue may stay on screen (default: 5/6 s).",
 )
 @click.option(
     "--max-seconds",
-    type=float,
+    type=click.FloatRange(min=0, min_open=True),
     default=DEFAULT_MAX_SECONDS,
     metavar="S",
     help=f"Longest a cue may stay on screen (default: {DEFAULT_MAX_SECONDS:.0f} s).",
 )
 @click.option(
     "--line-chars",
-    type=int,
+    type=click.IntRange(min=1),
     default=DEFAULT_LINE_CHARS,
     metavar="N",
     help=f"Characters per line (default: {DEFAULT_LINE_CHARS}).",
 )
 @click.option(
     "--max-lines",
-    type=int,
+    type=click.IntRange(min=1),
     default=DEFAULT_MAX_LINES,
     metavar="N",
     help=f"Lines per cue (default: {DEFAULT_MAX_LINES}).",
@@ -286,7 +311,9 @@ def _cli(
         sys.stderr.write(f"{track}: no such file\n")
         return 2
 
-    cues = parse(track.read_text(encoding="utf-8", errors="replace"))
+    # The file's own order, not a sorted copy: out-of-order cues are a
+    # defect this audit reports, and sorting first would hide it.
+    cues = parse(track.read_text(encoding="utf-8", errors="replace"), ordered=False)
     if not cues:
         sys.stderr.write(f"{track}: no cues found — is this a WebVTT or SubRip file?\n")
         return 2
