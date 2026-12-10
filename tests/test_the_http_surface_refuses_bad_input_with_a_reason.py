@@ -96,3 +96,12 @@ def test_the_audit_is_an_mcp_tool() -> None:
     from sprezzature_audio.mcp import mcp
 
     assert "audit_captions" in {tool.name for tool in mcp.tools}
+
+
+def test_a_quadratic_wer_past_its_ceiling_is_a_413(monkeypatch) -> None:
+    """The edit distance is quadratic; one request does not get an unbounded table."""
+    import sprezzature_audio.api as api
+
+    monkeypatch.setattr(api, "MAX_WER_CELLS", 10)
+    body = {"reference": "a b c d", "hypothesis": "a b c d"}
+    assert client.post("/v1/metrics/wer", json=body).status_code == 413

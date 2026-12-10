@@ -121,11 +121,24 @@ app = FastAPI(
 
 _RENDERERS = {"vtt": render_vtt, "srt": render_srt, "text": render_text}
 
+#: Largest document a route reads, in characters. Ten hours of captions is
+#: about one million; ten times that is a body nobody sends by accident.
+MAX_DOCUMENT_CHARS: int = 10_000_000
+
+#: Largest WER table, reference words times hypothesis words. The edit
+#: distance is quadratic: 100 million cells is an hour of speech on each
+#: side, about half a minute of one worker. Past it the route answers 413
+#: and the command line, which has no such ceiling, is the place to go.
+MAX_WER_CELLS: int = 100_000_000
+
 
 class ConvertRequest(BaseModel):
     """Body for ``POST /v1/captions/convert``."""
 
-    captions: str = Field(description="A WebVTT or SRT document. The format is detected.")
+    captions: str = Field(
+        max_length=MAX_DOCUMENT_CHARS,
+        description="A WebVTT or SRT document. The format is detected.",
+    )
     to: Literal["vtt", "srt", "text"] = Field(default="srt", description="Output format.")
 
 
@@ -140,7 +153,9 @@ class Turn(BaseModel):
 class MergeRequest(BaseModel):
     """Body for ``POST /v1/captions/merge``."""
 
-    captions: str = Field(description="A WebVTT or SRT document.")
+    captions: str = Field(
+        max_length=MAX_DOCUMENT_CHARS, description="A WebVTT or SRT document."
+    )
     # Typed since 2026-12-10. As ``list[dict[str, Any]]`` a turn without a
     # speaker, or with ``"start": "x"``, reached the merger and came back as
     # a 500; the schema answers 422 and names the field.
@@ -156,8 +171,13 @@ class MergeRequest(BaseModel):
 class WerRequest(BaseModel):
     """Body for ``POST /v1/metrics/wer``."""
 
-    reference: str = Field(description="Ground-truth transcript: VTT, SRT, or plain text.")
-    hypothesis: str = Field(description="System transcript, same accepted formats.")
+    reference: str = Field(
+        max_length=MAX_DOCUMENT_CHARS,
+        description="Ground-truth transcript: VTT, SRT, or plain text.",
+    )
+    hypothesis: str = Field(
+        max_length=MAX_DOCUMENT_CHARS, description="System transcript, same accepted formats."
+    )
 
 
 class Segment(BaseModel):
@@ -181,7 +201,10 @@ class Segment(BaseModel):
 class AuditRequest(BaseModel):
     """Body for ``POST /v1/captions/audit``; the thresholds are the CLI's flags."""
 
-    captions: str = Field(description="A WebVTT or SRT document, read in its own cue order.")
+    captions: str = Field(
+        max_length=MAX_DOCUMENT_CHARS,
+        description="A WebVTT or SRT document, read in its own cue order.",
+    )
     cps: float = Field(
         default=DEFAULT_CPS, gt=0, description="Reading-speed ceiling, characters per second."
     )
@@ -376,10 +399,18 @@ def wer(request: WerRequest) -> dict:
         ``wer`` (0.0 is perfect), the edit counts, and the device the
         measurement ran on.
     """
-    try:
-        result = word_error_rate(
-            transcript_words(request.reference), transcript_words(request.hypothesis)
+    reference = transcript_words(request.reference)
+    hypothesis = transcript_words(request.hypothesis)
+    if len(reference) * len(hypothesis) > MAX_WER_CELLS:
+        raise HTTPException(
+            status_code=413,
+            detail=(
+                f"{len(reference)} x {len(hypothesis)} words is past what one request "
+                f"scores; run sprezzature-audio-benchmark on the files instead"
+            ),
         )
+    try:
+        result = word_error_rate(reference, hypothesis)
     except ValueError as exc:
         # An empty reference used to come back as "wer": 2.0.
         raise HTTPException(status_code=400, detail=str(exc)) from exc
