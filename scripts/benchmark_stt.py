@@ -71,8 +71,8 @@ Author
 
 from __future__ import annotations
 
-import itertools
 import json
+import math
 import re
 import shlex
 import subprocess
@@ -89,6 +89,7 @@ import click  # noqa: E402
 from _click import run_command, sprezzature_command  # noqa: E402
 from _device import describe as describe_device  # noqa: E402
 from _device import report as device_report  # noqa: E402
+from _vtt import plain  # noqa: E402
 from caption_diarize import parse_caption_cues  # noqa: E402
 
 #: Frame length for DER scoring, in seconds. 10 ms is the NIST convention.
@@ -99,10 +100,10 @@ FRAME: float = 0.010
 #: scoring a boundary that finely measures the annotator, not the system.
 COLLAR: float = 0.250
 
-#: Above this many hypothesis speakers the optimal-permutation search stops
-#: being free. Brute force over 8! is 40 320 mappings, which is still fast;
-#: past that the script says so rather than appearing to hang.
-MAX_PERMUTATION_SPEAKERS: int = 8
+#: Longest stretch DER will score, in seconds: a day of audio, 8.64 million
+#: frames. A segment ending at 1e308 used to ask for that many frames and take
+#: the process down; past this the function says so instead.
+MAX_SCORED_SECONDS: float = 24 * 3600.0
 
 
 # ── Text normalisation ────────────────────────────────────────────────────
@@ -168,8 +169,19 @@ def word_error_rate(reference: Sequence[str], hypothesis: Sequence[str]) -> dict
     1
     >>> word_error_rate(["a", "b"], ["a", "b"])["wer"]
     0.0
+
+    Raises
+    ------
+    ValueError
+        If the reference is empty: a word error rate needs words to err on.
     """
     n, m = len(reference), len(hypothesis)
+    if n == 0:
+        # A rate over an empty denominator. ``max(n, 1)`` used to turn it into
+        # a number: two invented words against nothing read "WER 2.0".
+        raise ValueError(
+            "the reference holds no words, so there is nothing to measure against"
+        )
     # Each cell is (cost, substitutions, deletions, insertions); comparing
     # tuples orders by cost first, so ``min`` picks the cheapest path and
     # breaks ties consistently.
@@ -198,7 +210,7 @@ def word_error_rate(reference: Sequence[str], hypothesis: Sequence[str]) -> dict
 
     cost, substitutions, deletions, insertions = previous[m]
     return {
-        "wer": cost / max(n, 1),
+        "wer": cost / n,
         "sub": substitutions,
         "del": deletions,
         "ins": insertions,
@@ -229,11 +241,26 @@ def read_transcript(path: Path) -> list[str]:
     list of str
         Normalised tokens in reading order.
     """
-    text = path.read_text(encoding="utf-8")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{path}: not UTF-8 text ({exc.reason})") from exc
     if path.suffix.lower() in (".vtt", ".srt"):
-        cues = parse_caption_cues(text)
-        return [w for cue in cues for w in normalise_words(str(cue["text"]))]
+        return transcript_words(text)
     return normalise_words(text)
+
+
+def transcript_words(text: str) -> list[str]:
+    """Tokens of a caption document, or of plain text when it holds no cues.
+
+    Markup is not speech: ``<i>Hi</i>`` scored as the words "i hi i", so a
+    styled transcript lost points for formatting. Each cue goes through
+    :func:`_vtt.plain` first, as the caption audit does.
+    """
+    cues = parse_caption_cues(text)
+    if not cues:
+        return normalise_words(text)
+    return [w for cue in cues for w in normalise_words(plain(str(cue["text"])))]
 
 
 def read_rttm(path: Path) -> list[tuple[str, float, float]]:
@@ -261,7 +288,11 @@ def read_rttm(path: Path) -> list[tuple[str, float, float]]:
         means the wrong file was passed rather than that diarization failed.
     """
     segments: list[tuple[str, float, float]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{path}: not UTF-8 text ({exc.reason})") from exc
+    for line in text.splitlines():
         fields = line.split()
         if len(fields) < 8 or fields[0].upper() != "SPEAKER":
             continue
@@ -287,14 +318,19 @@ def _to_frames(
     segments: Iterable[tuple[str, float, float]],
     total: float,
     labels: Sequence[str],
-) -> list[set[int]]:
-    """Per-frame sets of active speaker indices; overlap is a set of size > 1."""
+) -> list[int]:
+    """Per-frame bitmask of active speaker indices; overlap sets several bits.
+
+    An int per frame rather than a set: a set costs about 200 bytes, and an
+    hour is 360 000 frames on each side.
+    """
     count = _frame_count(total)
-    out: list[set[int]] = [set() for _ in range(count)]
+    out = [0] * count
+    index = {label: i for i, label in enumerate(labels)}
     for label, start, end in segments:
-        index = labels.index(label)
+        bit = 1 << index[label]
         for frame in range(max(0, int(start / FRAME)), min(count, int(end / FRAME) + 1)):
-            out[frame].add(index)
+            out[frame] |= bit
     return out
 
 
@@ -311,6 +347,84 @@ def _collar_mask(segments: Iterable[tuple[str, float, float]], total: float) -> 
     return mask
 
 
+def _check_segments(name: str, segments: Sequence[tuple[str, float, float]]) -> None:
+    """Refuse segments no recording can have, before any frame is allocated."""
+    for row, (_label, start, end) in enumerate(segments):
+        if not (math.isfinite(start) and math.isfinite(end)):
+            raise ValueError(f"{name} segment {row}: start and end must be finite")
+        if start < 0 or end <= start:
+            raise ValueError(
+                f"{name} segment {row}: needs 0 <= start < end, got {start} to {end}"
+            )
+        if end > MAX_SCORED_SECONDS:
+            raise ValueError(
+                f"{name} segment {row} ends at {end:g} s, past the "
+                f"{MAX_SCORED_SECONDS:.0f} s this scorer covers"
+            )
+
+
+def _best_assignment(gain: list[list[int]]) -> list[int]:
+    """Column for each row maximising the summed gain, -1 when none helps.
+
+    The Hungarian method on a square padding of `gain`, O(n³). It replaces a
+    brute force over permutations that enumerated ``(R + H)! / R!`` mappings,
+    half a billion for eight speakers on each side, and rescored every frame
+    for each one.
+    """
+    rows = len(gain)
+    cols = len(gain[0]) if rows else 0
+    size = max(rows, cols)
+    if size == 0:
+        return []
+    top = max((max(row) for row in gain if row), default=0)
+    # Minimise cost = top - gain; padded cells cost `top`, a zero gain.
+    cost = [
+        [top - (gain[i][j] if i < rows and j < cols else 0) for j in range(size)]
+        for i in range(size)
+    ]
+    inf = float("inf")
+    u = [0.0] * (size + 1)
+    v = [0.0] * (size + 1)
+    match = [0] * (size + 1)  # match[column] = row, 1-based
+    way = [0] * (size + 1)
+    for i in range(1, size + 1):
+        match[0] = i
+        j0 = 0
+        least = [inf] * (size + 1)
+        used = [False] * (size + 1)
+        while True:
+            used[j0] = True
+            i0, delta, j1 = match[j0], inf, 0
+            for j in range(1, size + 1):
+                if not used[j]:
+                    reduced = cost[i0 - 1][j - 1] - u[i0] - v[j]
+                    if reduced < least[j]:
+                        least[j], way[j] = reduced, j0
+                    if least[j] < delta:
+                        delta, j1 = least[j], j
+            for j in range(size + 1):
+                if used[j]:
+                    u[match[j]] += delta
+                    v[j] -= delta
+                else:
+                    least[j] -= delta
+            j0 = j1
+            if match[j0] == 0:
+                break
+        while True:
+            j1 = way[j0]
+            match[j0] = match[j1]
+            j0 = j1
+            if j0 == 0:
+                break
+    assignment = [-1] * rows
+    for j in range(1, size + 1):
+        i = match[j] - 1
+        if i < rows and j - 1 < cols and gain[i][j - 1] > 0:
+            assignment[i] = j - 1
+    return assignment
+
+
 def diarization_error_rate(
     reference: Sequence[tuple[str, float, float]],
     hypothesis: Sequence[tuple[str, float, float]],
@@ -323,9 +437,14 @@ def diarization_error_rate(
 
     Missed speech, false alarm and speaker confusion, summed over frames and
     divided by total reference speech. The hypothesis labels are mapped onto
-    the reference labels by whichever permutation scores best, because a
-    system that segments perfectly and calls the speakers ``spk0``/``spk1``
+    the reference labels by whichever one-to-one mapping scores best, because
+    a system that segments perfectly and calls the speakers ``spk0``/``spk1``
     where the reference says ``Alice``/``Bob`` has made no error at all.
+
+    Missed speech and false alarm depend on how many speakers are active in a
+    frame, not on who they are, so only confusion depends on the mapping, and
+    minimising it is maximising the frames where a mapped pair agrees: an
+    assignment problem, solved exactly by :func:`_best_assignment`.
 
     Parameters
     ----------
@@ -342,62 +461,75 @@ def diarization_error_rate(
     -------
     dict
         ``der``, the three error durations in seconds, ``speech_s``, and the
-        winning ``mapping`` from hypothesis label to reference label.
+        winning ``mapping`` from hypothesis label to reference label (``None``
+        for a hypothesis speaker who matches nobody).
 
     Raises
     ------
     ValueError
-        If the hypothesis names more speakers than the permutation search
-        can enumerate.
+        If a segment is reversed, negative, not finite or past
+        :data:`MAX_SCORED_SECONDS`, or if the reference holds no scored
+        speech: a rate over an empty denominator is not a number.
     """
+    _check_segments("reference", reference)
+    _check_segments("hypothesis", hypothesis)
     reference_labels = sorted({s[0] for s in reference})
     hypothesis_labels = sorted({s[0] for s in hypothesis})
-    if len(hypothesis_labels) > MAX_PERMUTATION_SPEAKERS:
-        raise ValueError(
-            f"{len(hypothesis_labels)} hypothesis speakers is past the "
-            f"{MAX_PERMUTATION_SPEAKERS}-speaker brute-force limit."
-        )
 
     if total is None:
         total = max([s[2] for s in reference] + [s[2] for s in hypothesis] or [0.0])
+    if not math.isfinite(total) or total > MAX_SCORED_SECONDS:
+        raise ValueError(
+            f"total {total:g} s is past the {MAX_SCORED_SECONDS:.0f} s this scorer covers"
+        )
 
     reference_frames = _to_frames(reference, total, reference_labels)
     hypothesis_frames = _to_frames(hypothesis, total, hypothesis_labels)
     excluded = _collar_mask(reference, total) if collar else [False] * len(reference_frames)
 
-    # A hypothesis speaker mapped to -1 is one the reference never had: its
-    # frames can only ever be false alarms, never hits.
-    candidates = list(range(len(reference_labels))) + [-1] * max(len(hypothesis_labels), 1)
-    best: dict[str, Any] | None = None
-    for permutation in set(itertools.permutations(candidates, len(hypothesis_labels))):
-        missed = false_alarm = confusion = speech = 0
-        for frame in range(len(reference_frames)):
-            if excluded[frame]:
-                continue
-            ref_active = reference_frames[frame]
-            hyp_active = {permutation[i] for i in hypothesis_frames[frame]}
-            speech += len(ref_active)
-            correct = len(ref_active & hyp_active)
-            missed += max(0, len(ref_active) - len(hyp_active))
-            false_alarm += max(0, len(hyp_active) - len(ref_active))
-            confusion += min(len(ref_active), len(hyp_active)) - correct
-        rate = (missed + false_alarm + confusion) / max(speech, 1)
-        if best is None or rate < best["der"]:
-            best = {
-                "der": rate,
-                "missed_s": missed * FRAME,
-                "false_alarm_s": false_alarm * FRAME,
-                "confusion_s": confusion * FRAME,
-                "speech_s": speech * FRAME,
-                "mapping": {
-                    hypothesis_labels[i]: (reference_labels[p] if p >= 0 else None)
-                    for i, p in enumerate(permutation)
-                },
-            }
-    assert best is not None  # at least the empty permutation is always scored
-    best["n_ref_speakers"] = len(reference_labels)
-    best["n_hyp_speakers"] = len(hypothesis_labels)
-    return best
+    # One pass over the frames, grouped by (reference mask, hypothesis mask):
+    # a recording has few distinct pairs, and each is expanded once.
+    pairs: dict[tuple[int, int], int] = {}
+    for frame, ref_mask in enumerate(reference_frames):
+        if not excluded[frame]:
+            key = (ref_mask, hypothesis_frames[frame])
+            pairs[key] = pairs.get(key, 0) + 1
+
+    missed = false_alarm = matched_max = speech = 0
+    gain = [[0] * len(reference_labels) for _ in hypothesis_labels]
+    for (ref_mask, hyp_mask), frames in pairs.items():
+        n_ref, n_hyp = bin(ref_mask).count("1"), bin(hyp_mask).count("1")
+        speech += n_ref * frames
+        missed += max(0, n_ref - n_hyp) * frames
+        false_alarm += max(0, n_hyp - n_ref) * frames
+        matched_max += min(n_ref, n_hyp) * frames
+        if ref_mask and hyp_mask:
+            for h in range(len(hypothesis_labels)):
+                if hyp_mask >> h & 1:
+                    for r in range(len(reference_labels)):
+                        if ref_mask >> r & 1:
+                            gain[h][r] += frames
+    if speech == 0:
+        raise ValueError(
+            "the reference holds no scored speech, so there is nothing to measure against"
+        )
+
+    assignment = _best_assignment(gain)
+    correct = sum(gain[h][r] for h, r in enumerate(assignment) if r >= 0)
+    confusion = matched_max - correct
+    return {
+        "der": (missed + false_alarm + confusion) / speech,
+        "missed_s": missed * FRAME,
+        "false_alarm_s": false_alarm * FRAME,
+        "confusion_s": confusion * FRAME,
+        "speech_s": speech * FRAME,
+        "mapping": {
+            hypothesis_labels[h]: (reference_labels[r] if r >= 0 else None)
+            for h, r in enumerate(assignment)
+        },
+        "n_ref_speakers": len(reference_labels),
+        "n_hyp_speakers": len(hypothesis_labels),
+    }
 
 
 # ── Speed ─────────────────────────────────────────────────────────────────
@@ -537,15 +669,23 @@ def format_report(results: dict[str, Any]) -> str:
 )
 @click.option(
     "--reference",
-    type=click.Path(path_type=Path),
+    type=click.Path(path_type=Path, exists=True, dir_okay=False),
     help="Reference transcript (.vtt, .srt or .txt).",
 )
-@click.option("--hypothesis", type=click.Path(path_type=Path), help="System transcript to score.")
 @click.option(
-    "--reference-rttm", type=click.Path(path_type=Path), help="Reference diarization (.rttm)."
+    "--hypothesis",
+    type=click.Path(path_type=Path, exists=True, dir_okay=False),
+    help="System transcript to score.",
 )
 @click.option(
-    "--hypothesis-rttm", type=click.Path(path_type=Path), help="System diarization to score."
+    "--reference-rttm",
+    type=click.Path(path_type=Path, exists=True, dir_okay=False),
+    help="Reference diarization (.rttm).",
+)
+@click.option(
+    "--hypothesis-rttm",
+    type=click.Path(path_type=Path, exists=True, dir_okay=False),
+    help="System diarization to score.",
 )
 @click.option("--no-collar", is_flag=True, help="Score DER without the 250 ms collar.")
 @click.option("--time-command", "timed", help="Command to run and time.")
@@ -586,15 +726,24 @@ def _cli(
     # it, and a silent CPU fallback is invisible in the number itself.
     results["device"] = device_report()
 
-    # The pairs were checked above; these narrow the types to match.
-    if reference and hypothesis:
-        results["wer"] = word_error_rate(read_transcript(reference), read_transcript(hypothesis))
-    if reference_rttm and hypothesis_rttm:
-        results["der"] = diarization_error_rate(
-            read_rttm(reference_rttm),
-            read_rttm(hypothesis_rttm),
-            collar=not no_collar,
-        )
+    # The pairs were checked above; these narrow the types to match. A file
+    # that is not what its flag says (no SPEAKER line, not UTF-8, an empty
+    # reference) is the caller's input, so it is one line on stderr and exit
+    # 2, not a traceback.
+    try:
+        if reference and hypothesis:
+            results["wer"] = word_error_rate(
+                read_transcript(reference), read_transcript(hypothesis)
+            )
+        if reference_rttm and hypothesis_rttm:
+            results["der"] = diarization_error_rate(
+                read_rttm(reference_rttm),
+                read_rttm(hypothesis_rttm),
+                collar=not no_collar,
+            )
+    except ValueError as exc:
+        click.echo(f"sprezzature-audio-benchmark: {exc}", err=True)
+        return 2
     if timed:
         # --audio wins when both are given: a measured duration beats a
         # remembered one, and saying which of the two produced the number is
