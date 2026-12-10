@@ -523,7 +523,9 @@ def two_track_snippet(
 )
 @click.option(
     "--batch-size",
-    type=int,
+    # At least one: `range(0, n, 0)` raised ValueError from inside the loop,
+    # and a negative size translated nothing and wrote an empty track.
+    type=click.IntRange(min=1),
     default=DEFAULT_BATCH_SIZE,
     show_default=True,
     help="Cues translated per model call.",
@@ -543,7 +545,7 @@ def _cli(
         click.echo(f"No such file: {captions}", err=True)
         return 1
 
-    cues = parse_caption_cues(captions.read_text(encoding="utf-8"))
+    cues = parse_caption_cues(captions.read_text(encoding="utf-8", errors="replace"))
     if not cues:
         click.echo(f"No caption cues found in {captions}", err=True)
         return 1

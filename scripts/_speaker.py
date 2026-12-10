@@ -224,6 +224,12 @@ def build_command(engine: str) -> click.Command:
 
         try:
             blocks = json.loads(segments.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            # Said with the file's name: "Expecting value: line 1 column 1"
+            # alone did not say which input was wrong.
+            sys.stderr.write(f"{segments}: not a JSON list of blocks ({exc})\n")
+            return 1
+        try:
             report = narrate(
                 engine,
                 blocks,
