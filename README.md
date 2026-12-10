@@ -152,7 +152,7 @@ More invocations, each with the files it writes, are in [EXAMPLES.md](https://gi
 ```python
 import sprezzature_audio as audio
 
-cues = audio.parse(open("talk.vtt").read())
+cues = audio.parse(open("talk.vtt").read(), ordered=False)  # the file's own order, so the audit sees cues out of order
 for finding in audio.audit_cues(cues):      # too fast, too short, too wide
     print(finding)
 
@@ -186,7 +186,7 @@ audio.narrate("kokoro", [{"text": "Hello."}], voice="", voice_sample=None, out_d
 
 ## HTTP API and MCP
 
-The FastAPI (Python web framework) app serves the fast, model-free half. Transcription, diarization and narration are deliberately absent: they load large models and run for minutes, which behind a synchronous request is a timeout.
+The FastAPI (Python web framework) app serves the fast, model-free half. A body that does not fit a route's schema gets a 422 naming the field, a document holds at most ten million characters, and a WER table past a hundred million cells, an hour of speech on each side, gets a 413 that points to `sprezzature-audio-benchmark`. Transcription, diarization and narration are deliberately absent: they load large models and run for minutes, which behind a synchronous request is a timeout.
 
 | Route | `operation_id` | What it does |
 |---|---|---|
@@ -194,15 +194,16 @@ The FastAPI (Python web framework) app serves the fast, model-free half. Transcr
 | `GET /v1/device` | `get_device` | Which accelerator this host will use, probed rather than read from config. |
 | `POST /v1/captions/convert` | `convert_captions` | VTT (short for WebVTT, the subtitle file a web page's video player reads), SRT and plain text, from one to another. |
 | `POST /v1/captions/merge` | `merge_speakers` | Captions plus speaker turns into one speaker-labelled track. |
+| `POST /v1/captions/audit` | `audit_captions` | The readability audit of `sprezzature-audio-audit`, with the same thresholds, defaults and JSON report. |
 | `POST /v1/metrics/wer` | `measure_wer` | WER between a reference and a hypothesis transcript. |
-| `POST /v1/metrics/der` | `measure_der` | DER between two sets of speaker segments, with the best label permutation. |
+| `POST /v1/metrics/der` | `measure_der` | DER between two sets of speaker segments, with the best one-to-one mapping of their labels. |
 
 ```sh
 uvicorn sprezzature_audio.api:app --host 127.0.0.1 --port 8000   # HTTP only; docs at /docs
 sprezzature-audio-mcp                                             # HTTP routes plus MCP at /mcp
 ```
 
-MCP (Model Context Protocol) is how an agent host calls tools. `sprezzature-audio-mcp` wraps the same app with `fastapi-mcp` and mounts the endpoint at `/mcp`; each route's `operation_id` is the MCP tool name, so the six tools are the six rows above. It binds `127.0.0.1:8000` by default; `--host`, `--port`, `SPREZZATURE_AUDIO_HOST` and `SPREZZATURE_AUDIO_PORT` change that.
+MCP (Model Context Protocol) is how an agent host calls tools. `sprezzature-audio-mcp` wraps the same app with `fastapi-mcp` and mounts the endpoint at `/mcp`; each route's `operation_id` is the MCP tool name, so each row above is one MCP tool. It binds `127.0.0.1:8000` by default; `--host`, `--port`, `SPREZZATURE_AUDIO_HOST` and `SPREZZATURE_AUDIO_PORT` change that.
 
 ### Docker
 

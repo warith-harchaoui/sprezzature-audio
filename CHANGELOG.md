@@ -5,6 +5,20 @@
 ### Added
 
 - Every command line ends its `--help` on one line, after a blank one: `⭐️ on GitHub: https://github.com/warith-harchaoui/sprezzature-audio`. A test checks it for each console script. README.md and LISEZMOI.md carry one invitation to star the repository, right after the paragraph that says what the tool does.
+- **`POST /v1/captions/audit`, MCP tool `audit_captions`.** The readability audit was in the library and on the command line and on neither the HTTP nor the MCP surface. The route takes the command's five thresholds with the same defaults and answers its JSON report.
+- `parse(text, ordered=False)` keeps a track's own cue order; `plain(text)` returns the words a viewer sees, markup removed and character references spelled out.
+
+### Fixed
+
+- **A cue's text no longer breaks the WebVTT around it.** A blank line inside a cue ended it, and every reader, this package's included, dropped what followed; `-->` in a payload read as a timing line; a bare `<` or `&` opened markup that was not there. The writer folds blank lines, replaces `-->` with an arrow, escapes `&` and `<` that are text while keeping WebVTT tags, and keeps identifiers and voice names on one line. SubRip spells character references out.
+- **The caption audit judges what the viewer sees.** It read a sorted copy, so cues out of order passed as readable although `cue-reversed` announced them; it now reads the file's order. It counted `<i>` and `<c.yellow>` as characters, which inflated reading speed and line width. A threshold of zero or below is refused.
+- **Speaker names survive conversion.** `parse_caption_cues` dropped the speaker the reader had found, so `convert_captions` turned a speaker-labelled WebVTT into SubRip or text without names, and `sprezzature-audio-name` paired voice tags with cues by position, shifting every name after an untagged cue.
+- **The merge no longer crashes on odd input.** A label such as "²" (`isdigit` but not `int`), a turn missing a key, a malformed JSON file: each now gets a message naming the file and exit 1, or a 422 on the HTTP surface. A `--speakers` file that does not exist is an error instead of being skipped in silence.
+- **WER and DER refuse what they cannot measure.** An empty reference used to score WER 2.0 or DER 75.0; it now raises `ValueError` (HTTP 400). Reversed, negative or non-finite segments, and segments past a day, are refused before any frame is allocated: `"end": 1e308` used to take the HTTP worker down. WebVTT markup is no longer scored as words.
+- **DER finds its label mapping in polynomial time.** The brute force enumerated `(R + H)! / R!` mappings and rescored every frame for each, half a billion for eight speakers a side; the Hungarian method gives the same optimum, and an hour with eight speakers a side scores in a tenth of a second. Two unmatched hypothesis speakers talking at once now count as two false alarms, not one. The eight-speaker ceiling is gone; a hypothesis speaker who matches nobody maps to `null`.
+- **`sprezzature-audio-benchmark` answers a wrong file in one line**, exit 2, instead of a traceback: a missing path, an RTTM file with no `SPEAKER` line, a file that is not UTF-8.
+- **The HTTP surface bounds its work.** Merge turns have a schema, documents hold at most ten million characters, and a WER table past a hundred million cells gets a 413.
+- `--batch-size` of `translate` must be at least 1; zero raised from inside the loop and a negative size wrote an empty track. A narration `--segments` file that is not JSON is named in the error.
 
 ## [1.11.2] — 2026-11-21
 

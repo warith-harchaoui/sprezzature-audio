@@ -62,7 +62,7 @@ Then the direction decides the half:
 | `tools` | `sprezzature-audio tools` | Which of the tools above import on this machine? |
 | `skill` | `sprezzature-audio-skill` | Is the agent skill this package ships installed and in step? `--install` copies it into `~/.claude/skills` (`--agent opencode` for `~/.opencode/skills`). |
 
-The six MCP tools, and when to call each:
+The MCP tools, and when to call each:
 
 | MCP tool | Call it when |
 |---|---|
@@ -70,6 +70,7 @@ The six MCP tools, and when to call each:
 | `get_device` | Before promising a transcription time. It probes the accelerator rather than reading config; a host with only a CPU (central processing unit, the main processor) is where "a few minutes" becomes an hour. |
 | `convert_captions` | "Give me this as SRT", "just the text". Format conversion only, no model. |
 | `merge_speakers` | Captions and speaker turns are held separately and "who said what" is wanted. It joins on time; it does not work out who spoke. |
+| `audit_captions` | "Can these captions be read", before a track ships and after any conversion, merge or translation. Timing and layout only, not whether the words are right. |
 | `measure_wer` | "How good is this transcript", "which engine is better". **Needs a reference**, a transcript known to be right. |
 | `measure_der` | The same question about who spoke when. Also needs a reference. |
 
@@ -88,7 +89,7 @@ The heavy stages run local models on real files: they are commands, not HTTP (Hy
 | Guess names | none | `sprezzature-audio-name` | `name` | none | none |
 | Translate captions | `audio.translate_cues` | `sprezzature-audio-translate` | `translate` | none | none |
 | Convert VTT (WebVTT, the web's subtitle file), SRT, text | `audio.parse`, `audio.write_vtt`, `audio.write_srt` | none | none | `POST /v1/captions/convert` | `convert_captions` |
-| Audit captions | `audio.audit_cues` | `sprezzature-audio-audit` | `audit` | none | none |
+| Audit captions | `audio.audit_cues` | `sprezzature-audio-audit` | `audit` | `POST /v1/captions/audit` | `audit_captions` |
 | WER | `audio.word_error_rate` | `sprezzature-audio-benchmark --reference --hypothesis` | `benchmark` | `POST /v1/metrics/wer` | `measure_wer` |
 | DER | `audio.diarization_error_rate` | `sprezzature-audio-benchmark --reference-rttm --hypothesis-rttm` | `benchmark` | `POST /v1/metrics/der` | `measure_der` |
 | RTF | none | `sprezzature-audio-benchmark --time-command` | `benchmark` | none | none |

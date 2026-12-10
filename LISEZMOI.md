@@ -152,7 +152,7 @@ D'autres appels, chacun avec les fichiers qu'il écrit, sont dans [EXAMPLES.md](
 ```python
 import sprezzature_audio as audio
 
-cues = audio.parse(open("talk.vtt").read())
+cues = audio.parse(open("talk.vtt").read(), ordered=False)  # l'ordre du fichier, pour que l'audit voie les cues désordonnées
 for constat in audio.audit_cues(cues):      # trop rapide, trop court, trop large
     print(constat)
 
@@ -186,7 +186,7 @@ audio.narrate("kokoro", [{"text": "Bonjour."}], voice="", voice_sample=None, out
 
 ## API HTTP et MCP
 
-L'application FastAPI (cadriciel web Python) sert la moitié rapide et sans modèle. Transcription, diarisation et narration en sont absentes exprès : elles chargent de gros modèles et tournent pendant des minutes, ce qui, derrière une requête synchrone, revient à un délai dépassé.
+L'application FastAPI (cadriciel web Python) sert la moitié rapide et sans modèle. Un corps qui ne respecte pas le schéma d'une route reçoit un 422 qui nomme le champ, un document compte au plus dix millions de caractères, et une table de WER de plus de cent millions de cases, une heure de parole de chaque côté, reçoit un 413 qui renvoie à `sprezzature-audio-benchmark`. Transcription, diarisation et narration en sont absentes exprès : elles chargent de gros modèles et tournent pendant des minutes, ce qui, derrière une requête synchrone, revient à un délai dépassé.
 
 | Route | `operation_id` | Ce qu'elle fait |
 |---|---|---|
@@ -194,15 +194,16 @@ L'application FastAPI (cadriciel web Python) sert la moitié rapide et sans mod�
 | `GET /v1/device` | `get_device` | Quel accélérateur cette machine utilisera, sondé plutôt que lu dans une configuration. |
 | `POST /v1/captions/convert` | `convert_captions` | VTT (abréviation de WebVTT, le fichier de sous-titres que lit le lecteur vidéo d'une page web), SRT et texte brut, de l'un à l'autre. |
 | `POST /v1/captions/merge` | `merge_speakers` | Sous-titres et tours de parole réunis en une piste étiquetée par locuteur. |
+| `POST /v1/captions/audit` | `audit_captions` | L'audit de lisibilité de `sprezzature-audio-audit`, avec les mêmes seuils, les mêmes défauts et le même rapport JSON. |
 | `POST /v1/metrics/wer` | `measure_wer` | Le WER entre une transcription de référence et une hypothèse. |
-| `POST /v1/metrics/der` | `measure_der` | Le DER entre deux ensembles de segments de locuteurs, avec la meilleure permutation d'étiquettes. |
+| `POST /v1/metrics/der` | `measure_der` | Le DER entre deux ensembles de segments de locuteurs, avec la meilleure correspondance un à un de leurs étiquettes. |
 
 ```sh
 uvicorn sprezzature_audio.api:app --host 127.0.0.1 --port 8000   # HTTP seul ; docs sur /docs
 sprezzature-audio-mcp                                             # routes HTTP plus MCP sur /mcp
 ```
 
-MCP (*Model Context Protocol*) est la façon dont un hôte d'agent appelle des outils. `sprezzature-audio-mcp` enveloppe la même application avec `fastapi-mcp` et monte le point d'accès sur `/mcp` ; l'`operation_id` de chaque route est le nom de l'outil MCP, donc les six outils sont les six lignes ci-dessus. Il écoute sur `127.0.0.1:8000` par défaut ; `--host`, `--port`, `SPREZZATURE_AUDIO_HOST` et `SPREZZATURE_AUDIO_PORT` le changent.
+MCP (*Model Context Protocol*) est la façon dont un hôte d'agent appelle des outils. `sprezzature-audio-mcp` enveloppe la même application avec `fastapi-mcp` et monte le point d'accès sur `/mcp` ; l'`operation_id` de chaque route est le nom de l'outil MCP, donc chaque ligne ci-dessus est un outil MCP. Il écoute sur `127.0.0.1:8000` par défaut ; `--host`, `--port`, `SPREZZATURE_AUDIO_HOST` et `SPREZZATURE_AUDIO_PORT` le changent.
 
 ### Docker
 
