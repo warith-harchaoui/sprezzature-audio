@@ -110,6 +110,7 @@ sys.path.insert(0, str(_PathHelper(__file__).resolve().parent))
 import click
 from _click import run_command, sprezzature_command  # noqa: E402
 from caption_diarize import (  # noqa: E402
+    _read_turns,
     attribute_speakers,
     parse_caption_cues,
 )
@@ -590,13 +591,20 @@ def _cli(
         click.echo(f"No such file: {transcript}", err=True)
         return 1
 
-    cues = parse_caption_cues(transcript.read_text(encoding="utf-8"))
+    cues = parse_caption_cues(transcript.read_text(encoding="utf-8", errors="replace"))
+    if not cues:
+        click.echo(f"No caption cues found in {transcript}", err=True)
+        return 1
 
     if diarization_path is not None:
         if not diarization_path.is_file():
             click.echo(f"No such file: {diarization_path}", err=True)
             return 1
-        turns = json.loads(diarization_path.read_text(encoding="utf-8"))
+        try:
+            turns = _read_turns(diarization_path)
+        except ValueError as exc:
+            click.echo(str(exc), err=True)
+            return 1
         cues = attribute_speakers(cues, turns)
     else:
         # If the caller passed an already-speaker-attributed VTT
@@ -657,6 +665,19 @@ def _repopulate_speaker_ids(cues: list[dict[str, Any]], raw_text: str) -> list[d
     list of dict
         Cues with ``speaker_id`` / ``speaker`` restored where possible.
     """
+    # The reader now lifts each cue's own voice tag into "speaker", so a cue
+    # is matched with its own name. Zipping the tags found anywhere in the
+    # file against the cue list paired them by position, and one untagged
+    # cue shifted every name after it onto the wrong cue.
+    if any(cue.get("speaker") for cue in cues):
+        own: dict[str, str] = {}
+        rows: list[dict[str, Any]] = []
+        last = "0"
+        for cue in cues:
+            last = str(cue.get("speaker") or last)
+            sid = own.setdefault(last, str(len(own)))
+            rows.append({**cue, "speaker_id": sid, "speaker": last})
+        return rows
     names_in_order = [m.group("name").strip() for m in _VOICE_TAG_RE.finditer(raw_text)]
     if not names_in_order:
         # Fall back to a single-speaker attribution.

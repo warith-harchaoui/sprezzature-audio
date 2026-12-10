@@ -119,15 +119,22 @@ def parse_caption_cues(text: str) -> list[dict[str, Any]]:
     -----
     The shared reader lifts a ``<v Name>`` tag into the cue's ``speaker``
     field rather than leaving it in the text, which is what keeps the merger
-    from double-tagging. It also preserves the newlines inside a cue; this
+    from double-tagging; the dict carries it as ``"speaker"`` when there is
+    one, so a conversion keeps the names. It also preserves the newlines inside a cue; this
     function joins them, because a merger compares spans of speech and a
     line break is a rendering decision, not part of what was said.
     """
-    return [
-        {"start": cue.start, "end": cue.end,
-         "text": " ".join(cue.text.split())}
-        for cue in _vtt.parse(text)
-    ]
+    cues: list[dict[str, Any]] = []
+    for cue in _vtt.parse(text):
+        row: dict[str, Any] = {
+            "start": cue.start, "end": cue.end, "text": " ".join(cue.text.split()),
+        }
+        # Kept when the reader found one. Dropping it here made converting a
+        # speaker-labelled WebVTT to SubRip or text lose every name.
+        if cue.speaker:
+            row["speaker"] = cue.speaker
+        cues.append(row)
+    return cues
 
 
 # ── Merger ─────────────────────────────────────────────────────────────────
@@ -181,8 +188,10 @@ def attribute_speakers(
         if best_spk is None:
             best_spk = last_spk if last_spk is not None else "0"
         last_spk = best_spk
+        # `isdecimal`, not `isdigit`: "²" is a digit that `int` refuses, and a
+        # label like that used to turn a merge into a crash.
         display = names.get(
-            best_spk, f"Speaker {int(best_spk) + 1}" if best_spk.isdigit() else best_spk
+            best_spk, f"Speaker {int(best_spk) + 1}" if best_spk.isdecimal() else best_spk
         )
         out.append({**cue, "speaker_id": best_spk, "speaker": display})
     return out
@@ -227,22 +236,67 @@ def render_text(cues: list[dict[str, Any]]) -> str:
     prev_end: float | None = None
     current: list[str] = []
     for cue in cues:
-        if not cue["text"]:
+        # Plain text is what a reader sees, so WebVTT markup and character
+        # references are resolved here rather than printed.
+        text = " ".join(_vtt.plain(str(cue.get("text", ""))).split())
+        if not text:
             continue
-        new_speaker = cue.get("speaker") != prev_spk
+        speaker = cue.get("speaker")
+        new_speaker = speaker != prev_spk
         long_pause = prev_end is not None and cue["start"] - prev_end > LONG_PAUSE_SECONDS
         if new_speaker or long_pause:
             if current:
                 out.append(" ".join(current))
                 out.append("")
-            current = [f"{cue['speaker']}: {cue['text']}"] if new_speaker else [cue["text"]]
+            # A cue without a speaker after one with a speaker is a new
+            # paragraph with no label, not a KeyError.
+            current = [f"{speaker}: {text}"] if new_speaker and speaker else [text]
         else:
-            current.append(cue["text"])
+            current.append(text)
         prev_spk = cue.get("speaker")
         prev_end = cue["end"]
     if current:
         out.append(" ".join(current))
     return "\n".join(out) + "\n"
+
+
+# ── Reading the side files ─────────────────────────────────────────────────
+
+
+def _read_turns(path: Path) -> list[dict[str, Any]]:
+    """The diarizer's turn list, checked before the merge trusts it.
+
+    A malformed file used to surface as a traceback from deep inside the
+    merger (``KeyError: 'speaker'``). It now names the file and the row.
+    """
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ValueError(f"{path}: not a JSON turn list ({exc})") from exc
+    if not isinstance(data, list):
+        raise ValueError(f"{path}: expected a JSON list of turns")
+    turns: list[dict[str, Any]] = []
+    for row, turn in enumerate(data):
+        try:
+            start, end = float(turn["start"]), float(turn["end"])
+            speaker = str(turn["speaker"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(
+                f"{path}: turn {row} needs a speaker and numeric start and end"
+            ) from exc
+        turns.append({**turn, "speaker": speaker, "start": start, "end": end})
+    return turns
+
+
+def _read_names(path: Path) -> dict[str, str]:
+    """The identifier's ``{label: name}`` map."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ValueError(f"{path}: not a JSON speaker map ({exc})") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: expected a JSON object of label to name")
+    return {str(key): str(value) for key, value in data.items()}
 
 
 # ── CLI ────────────────────────────────────────────────────────────────────
@@ -311,11 +365,24 @@ def _cli(
         click.echo(f"No such file: {diarization_path}", err=True)
         return 1
 
-    cues = parse_caption_cues(captions_path.read_text(encoding="utf-8"))
-    turns = json.loads(diarization_path.read_text(encoding="utf-8"))
-    speaker_names: dict[str, str] = {}
-    if speakers_path is not None and speakers_path.is_file():
-        speaker_names = json.loads(speakers_path.read_text(encoding="utf-8"))
+    # --speakers named and absent used to be skipped in silence, and the
+    # output carried "Speaker 1" where the caller had asked for names.
+    if speakers_path is not None and not speakers_path.is_file():
+        click.echo(f"No such file: {speakers_path}", err=True)
+        return 1
+
+    cues = parse_caption_cues(captions_path.read_text(encoding="utf-8", errors="replace"))
+    if not cues:
+        click.echo(f"No caption cues found in {captions_path}", err=True)
+        return 1
+    try:
+        turns = _read_turns(diarization_path)
+        speaker_names: dict[str, str] = (
+            _read_names(speakers_path) if speakers_path is not None else {}
+        )
+    except ValueError as exc:
+        click.echo(str(exc), err=True)
+        return 1
 
     attributed = attribute_speakers(cues, turns, speaker_names=speaker_names)
 
