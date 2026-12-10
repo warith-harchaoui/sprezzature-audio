@@ -4,6 +4,7 @@ sprezzature-audio — Model Context Protocol (MCP) surface.
 Adapter that republishes the FastAPI app in :mod:`sprezzature_audio.api`
 as MCP tools, so any MCP-aware host — an agent runtime, an IDE integration,
 a custom shell — can call ``convert_captions`` / ``merge_speakers`` /
+``audit_captions`` /
 ``measure_wer`` / ``measure_der`` as first-class tools instead of guessing
 at a shell command. Uses :mod:`fastapi_mcp` (https://github.com/tadata-org/fastapi_mcp):
 one wrapper over the whole existing HTTP surface, so the routes serve both
@@ -41,7 +42,7 @@ Usage Example
 -------------
 >>> # Register the MCP endpoint in your client. It publishes:
 >>> #   health / get_device / convert_captions / merge_speakers
->>> #   measure_wer / measure_der
+>>> #   audit_captions / measure_wer / measure_der
 >>> # ...with the same argument names as the FastAPI routes.
 
 Author
@@ -91,8 +92,8 @@ else:
         app,
         name="sprezzature-audio",
         description=(
-            "sprezzature Audio MCP tools: convert and merge captions, and measure "
-            "transcription quality (WER) and speaker attribution (DER)."
+            "sprezzature Audio MCP tools: convert, merge and audit captions, and "
+            "measure transcription quality (WER) and speaker attribution (DER)."
         ),
         include_tags=["meta", "captions", "metrics"],
     )

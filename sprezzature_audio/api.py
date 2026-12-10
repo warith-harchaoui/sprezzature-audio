@@ -23,6 +23,7 @@ What ships here
 - ``GET  /v1/device``: which accelerator this host will actually use.
 - ``POST /v1/captions/convert``: VTT ↔ SRT ↔ plain text.
 - ``POST /v1/captions/merge``: captions + speaker turns → attributed captions.
+- ``POST /v1/captions/audit``: can these captions be read at the speed they go by.
 - ``POST /v1/metrics/wer``: word error rate between two transcripts.
 - ``POST /v1/metrics/der``: diarization error rate between two RTTMs.
 
@@ -64,7 +65,7 @@ except ImportError as exc:  # pragma: no cover - dependency guard
         "pip install sprezzature-audio"
     ) from exc
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 # The pipeline lives in the scripts package, which is where the command
 # lines reach it too; importing rather than re-implementing is the point.
@@ -81,9 +82,19 @@ if not _SCRIPTS.is_dir():  # pragma: no cover - installed layout
 sys.path.insert(0, str(_SCRIPTS))
 from _device import describe as describe_device  # noqa: E402
 from _device import report as device_report  # noqa: E402
+from _vtt import parse as parse_track  # noqa: E402
+from audit_captions import (  # noqa: E402
+    DEFAULT_CPS,
+    DEFAULT_LINE_CHARS,
+    DEFAULT_MAX_LINES,
+    DEFAULT_MAX_SECONDS,
+    DEFAULT_MIN_SECONDS,
+)
+from audit_captions import audit as audit_cues  # noqa: E402
 from benchmark_stt import (  # noqa: E402
+    MAX_SCORED_SECONDS,
     diarization_error_rate,
-    normalise_words,
+    transcript_words,
     word_error_rate,
 )
 from caption_diarize import (  # noqa: E402
@@ -100,7 +111,7 @@ app = FastAPI(
     title="sprezzature Audio API",
     description=(
         "HTTP surface for sprezzature-audio: caption conversion, speaker "
-        "attribution, and the WER/DER quality metrics. Transcription itself "
+        "attribution, the caption readability audit, and the WER/DER quality metrics. Transcription itself "
         "stays on the command line — it is a minutes-long job, not a request."
     ),
     version=_VERSION,
@@ -118,11 +129,22 @@ class ConvertRequest(BaseModel):
     to: Literal["vtt", "srt", "text"] = Field(default="srt", description="Output format.")
 
 
+class Turn(BaseModel):
+    """One diarization turn: who spoke, from when to when."""
+
+    speaker: str = Field(description='Speaker label, e.g. "spk0" or "0".')
+    start: float = Field(ge=0, description="Onset in seconds.")
+    end: float = Field(ge=0, description="End in seconds.")
+
+
 class MergeRequest(BaseModel):
     """Body for ``POST /v1/captions/merge``."""
 
     captions: str = Field(description="A WebVTT or SRT document.")
-    turns: list[dict[str, Any]] = Field(
+    # Typed since 2026-12-10. As ``list[dict[str, Any]]`` a turn without a
+    # speaker, or with ``"start": "x"``, reached the merger and came back as
+    # a 500; the schema answers 422 and names the field.
+    turns: list[Turn] = Field(
         description='Speaker turns: [{"speaker": "spk0", "start": 0.0, "end": 12.4}, ...].'
     )
     speaker_names: dict[str, str] | None = Field(
@@ -143,7 +165,34 @@ class Segment(BaseModel):
 
     speaker: str = Field(description="Speaker label. Names need not match across the two sets.")
     start: float = Field(ge=0, description="Onset in seconds.")
-    end: float = Field(gt=0, description="End in seconds.")
+    # Bounded because the scorer allocates one frame per 10 ms up to the last
+    # end: ``"end": 1e308`` used to take the worker down.
+    end: float = Field(
+        gt=0, le=MAX_SCORED_SECONDS, description="End in seconds, after start; a day at most."
+    )
+
+    @model_validator(mode="after")
+    def _ends_after_it_starts(self) -> Segment:
+        if self.end <= self.start:
+            raise ValueError("end must come after start")
+        return self
+
+
+class AuditRequest(BaseModel):
+    """Body for ``POST /v1/captions/audit``; the thresholds are the CLI's flags."""
+
+    captions: str = Field(description="A WebVTT or SRT document, read in its own cue order.")
+    cps: float = Field(
+        default=DEFAULT_CPS, gt=0, description="Reading-speed ceiling, characters per second."
+    )
+    min_seconds: float = Field(
+        default=DEFAULT_MIN_SECONDS, ge=0, description="Shortest a cue may stay on screen."
+    )
+    max_seconds: float = Field(
+        default=DEFAULT_MAX_SECONDS, gt=0, description="Longest a cue may stay on screen."
+    )
+    line_chars: int = Field(default=DEFAULT_LINE_CHARS, ge=1, description="Characters per line.")
+    max_lines: int = Field(default=DEFAULT_MAX_LINES, ge=1, description="Lines per cue.")
 
 
 class DerRequest(BaseModel):
@@ -289,7 +338,9 @@ def merge(request: MergeRequest) -> PlainTextResponse:
         The attributed captions in the requested format.
     """
     attributed = attribute_speakers(
-        _cues_or_400(request.captions), request.turns, request.speaker_names
+        _cues_or_400(request.captions),
+        [turn.model_dump() for turn in request.turns],
+        request.speaker_names,
     )
     return PlainTextResponse(_RENDERERS[request.to](attributed))
 
@@ -325,16 +376,14 @@ def wer(request: WerRequest) -> dict:
         ``wer`` (0.0 is perfect), the edit counts, and the device the
         measurement ran on.
     """
-    def tokens(text: str) -> list[str]:
-        cues = parse_caption_cues(text)
-        if cues:
-            return [w for c in cues for w in normalise_words(str(c["text"]))]
-        return normalise_words(text)
-
-    return {
-        "wer": word_error_rate(tokens(request.reference), tokens(request.hypothesis)),
-        "device": device_report(),
-    }
+    try:
+        result = word_error_rate(
+            transcript_words(request.reference), transcript_words(request.hypothesis)
+        )
+    except ValueError as exc:
+        # An empty reference used to come back as "wer": 2.0.
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"wer": result, "device": device_report()}
 
 
 @app.post(
@@ -352,8 +401,8 @@ def der(request: DerRequest) -> dict:
     the speakers right", « est-ce que les locuteurs sont bien séparés ». Also
     needs a reference.
 
-    Speaker labels need not match between the two sets: the best permutation
-    is found and reported, because a system that segments perfectly and names
+    Speaker labels need not match between the two sets: the best one-to-one
+    mapping is found and reported, because a system that segments perfectly and names
     the speakers differently has made no error at all.
 
     Parameters
@@ -369,8 +418,8 @@ def der(request: DerRequest) -> dict:
     Raises
     ------
     fastapi.HTTPException
-        400 when either set is empty, or the hypothesis names more speakers
-        than the permutation search can enumerate.
+        400 when either set is empty or the reference holds no scored speech;
+        422 when a segment ends before it starts or past a day.
     """
     if not request.reference or not request.hypothesis:
         raise HTTPException(status_code=400, detail="both segment sets must be non-empty")
@@ -383,6 +432,61 @@ def der(request: DerRequest) -> dict:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"der": result, "device": device_report()}
+
+
+@app.post(
+    "/v1/captions/audit",
+    tags=["captions"],
+    operation_id="audit_captions",
+    summary="Check that captions can be read at the speed they go by",
+)
+def audit(request: AuditRequest) -> dict:
+    """
+    Every cue that cannot be read as timed, by the rules of the command line.
+
+    Call this on a caption track before it ships, and after `convert_captions`,
+    `merge_speakers` or a translation: "can these subtitles be read", "are the
+    captions too fast", « les sous-titres sont-ils lisibles ». It reports
+    reversed, overlapping or empty cues, reading speed, duration, line width
+    and line count, with the Netflix Timed Text Style Guide as defaults. It
+    judges timing and layout, not whether the words are right: that is
+    `measure_wer`, against a reference.
+
+    Parameters
+    ----------
+    request : AuditRequest
+        The track and the five thresholds, each defaulting as the CLI does.
+
+    Returns
+    -------
+    dict
+        ``cues``, ``findings_total`` and ``findings``: the same JSON shape as
+        ``sprezzature-audio-audit --format json``.
+    """
+    # The file's own order: out-of-order cues are a finding, and the sorted
+    # reader would hide them.
+    cues = parse_track(request.captions, ordered=False)
+    if not cues:
+        raise HTTPException(
+            status_code=400,
+            detail="no cues parsed — is this a WebVTT or SRT document?",
+        )
+    findings = audit_cues(
+        cues,
+        cps=request.cps,
+        min_seconds=request.min_seconds,
+        max_seconds=request.max_seconds,
+        line_chars=request.line_chars,
+        max_lines=request.max_lines,
+    )
+    return {
+        "cues": len(cues),
+        "findings_total": len(findings),
+        "findings": [
+            {"rule": f.rule, "cue": f.cue, "start": round(f.start, 3), "message": f.message}
+            for f in findings
+        ],
+    }
 
 
 @app.get("/docs-redirect", include_in_schema=False)
