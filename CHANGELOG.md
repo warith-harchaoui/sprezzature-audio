@@ -1,6 +1,6 @@
 # Changelog: sprezzature-audio
 
-## [Unreleased]
+## [1.12.0] — 2026-12-10
 
 ### Added
 
