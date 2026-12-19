@@ -16,13 +16,7 @@ Project maintainers.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import _lang  # noqa: E402  (path set by conftest)
-import pytest
-
-REPO_ROOT = Path(__file__).resolve().parent.parent
-
 
 # ── extract_body_text ───────────────────────────────────────────────────────
 
@@ -92,27 +86,3 @@ def test_detect_language_from_html_content() -> None:
 def test_detect_language_falls_back_when_no_signal() -> None:
     # Too little text to detect → the explicit fallback (no configured default).
     assert _lang.detect_language("<html><body></body></html>", fallback="xx") == "xx"
-
-
-# ── sync guard: every _lang.py copy is byte-identical ───────────────────────
-
-
-def test_lang_helper_copies_are_identical() -> None:
-    """The shared helper is duplicated for self-containment; the copies must
-    never drift. This test fails the moment one is edited without the others."""
-    copies = sorted(REPO_ROOT.glob("sprezzature-*/scripts/_lang.py"))
-    if len(copies) < 2:
-        pytest.skip(
-            f"_lang.py: {len(copies)} copy left in the monorepo; the other copies "
-            f"now live in the standalone skill repos, so there is nothing to cross-check."
-        )
-    canonical = copies[0].read_text(encoding="utf-8")
-    drifted = [
-        str(p.relative_to(REPO_ROOT))
-        for p in copies[1:]
-        if p.read_text(encoding="utf-8") != canonical
-    ]
-    assert not drifted, (
-        f"_lang.py copies drifted from {copies[0].relative_to(REPO_ROOT)}: {drifted}. "
-        "Edit one, then propagate the exact bytes to all copies."
-    )

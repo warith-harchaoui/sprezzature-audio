@@ -124,8 +124,9 @@ MEASURED_AT_THEIR_FLOOR: dict[tuple[str, str], str] = {
     # Relevé le 2026-11-05 sur l'index simple en JSON, roue et sdist de la
     # 1.11.0 : ">=3.10". Plancher monté depuis la 0.4.0 parce que l'appel passe
     # maintenant `engine=` (présent dès la 1.1.0) et que seules les 1.11.x
-    # admettent `os-helper>=4`.
-    ("best-engine-ai-helper", "1.11.0"): ">=3.10",
+    # admettent `os-helper>=4`. Monté à 1.14.1 le 2026-12-19 (module `server`),
+    # relu dans le METADATA de la roue 1.14.1 : ">=3.10".
+    ("best-engine-ai-helper", "1.14.1"): ">=3.10",
     ("nemo_toolkit", "1.23.0"): "",
     # `>=1.3` resolves to 1.3.0, the lowest published; 1.3.0 and 1.3.1 are the
     # only 1.3.x files on the index and both read the same. It carries the
@@ -154,9 +155,9 @@ MEASURED_AT_THEIR_FLOOR: dict[tuple[str, str], str] = {
 #:
 #: Each value is ``(the dependency line that carries it, its window)``.
 CAPPED_ONE_HOP_DOWN: dict[tuple[str, str], tuple[str, str]] = {
-    # 1.11.0 names `os-helper<5,>=2.9.0` (read off its wheel's METADATA on
-    # 2026-11-05); every os-helper release carries `<3.14`, as above.
-    ("best-engine-ai-helper", "1.11.0"): ("os-helper<5,>=2.9.0", "<3.14,>=3.10"),
+    # 1.14.1 names `os-helper<5,>=2.9.0` (read off its wheel's METADATA on
+    # 2026-12-19, as 1.11.0 did); every os-helper release carries `<3.14`.
+    ("best-engine-ai-helper", "1.14.1"): ("os-helper<5,>=2.9.0", "<3.14,>=3.10"),
 }
 
 #: The minor versions a capped dependency has to be checked against. 3.14 is

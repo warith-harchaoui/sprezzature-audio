@@ -4,11 +4,16 @@
 
 ## [1.13.0] — 2026-12-19
 
+### Fixed
+
+- **`translate` and `name` ask for `mistral-5-nano` when nobody named a model.** They fell back on best-engine-ai-helper's own default, `qwen3:8b`, chosen for any user of that package: on a server holding several models, they asked for one the suite does not use. Both now resolve through `scripts/_llm.py`, as accessibility's drafter does: `OLLAMA_MODEL`, then `BEST_LLM_TEXT` (environment, then saved selection), then `mistral-5-nano`. `tests/test_the_suite_model_is_named.py`.
+- The capped-extra table reads best-engine-ai-helper 1.14.1, the new floor. A `_lang.py` sync test that skipped on every run is gone; the hub's `sync_helpers.py` keeps the copies identical.
+
 ### Changed
 
 - **Mistral 5 Nano is the suite's one local model** (`mistral-5-nano`), decided by Warith HARCHAOUI on
   2026-12-19; `qwen3-vl:8b` is no longer named anywhere in the code. Requires
-  `best-engine-ai-helper>=1.14.0`, the first release with its `server` module.
+  `best-engine-ai-helper>=1.14.1`, the first release on PyPI with its `server` module.
 - **`translate` and `name` need only an OpenAI-compatible server.** They used to check Ollama's own `/api/tags` before calling its `/api/generate`, which shut out llama.cpp, vLLM or LM Studio. They now check `GET /v1/models` then call `/v1/chat/completions` through best-engine-ai-helper's `server` module. `--url` defaults to `BEST_LLM_BASE_URL`, which still falls back on `OLLAMA_URL`. The model is `BEST_LLM_TEXT`, unless the server holds a single model, which then answers the call. Ollama keeps working, since it answers the same routes.
 - `name` takes `--llm`; `--ollama` stays as its former spelling. `make_llm_translator` replaces `make_ollama_translator`, which remains as an alias.
 

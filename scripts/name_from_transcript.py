@@ -98,7 +98,6 @@ Author
 from __future__ import annotations
 
 import json
-import os
 import re
 import sys
 from pathlib import Path
@@ -108,6 +107,9 @@ from typing import Any
 sys.path.insert(0, str(_PathHelper(__file__).resolve().parent))
 import click
 from _click import run_command, sprezzature_command  # noqa: E402
+from _llm import default_url as _default_url  # noqa: E402
+from _llm import resolve_model as _resolve_model  # noqa: E402
+from _llm import served as _served  # noqa: E402
 from caption_diarize import (  # noqa: E402
     _read_turns,
     attribute_speakers,
@@ -361,34 +363,6 @@ def _pick_best(candidates: dict[str, list[tuple[str, float]]]) -> dict[str, tupl
 
 
 # ── LLM pass (any OpenAI-compatible server, optional) ──────────────────────
-
-
-def _default_url() -> str:
-    """Return the configured server address (``BEST_LLM_BASE_URL``, ...)."""
-    from best_engine_ai_helper import config
-
-    return config.base_url()
-
-
-def _served(url: str) -> list[str] | None:
-    """Return the ids listed on ``GET /v1/models``, ``None`` when no server answers."""
-    from best_engine_ai_helper import server
-
-    return server.served_models(url)
-
-
-def _resolve_model(served: list[str] | None) -> str:
-    """Return the model id to send.
-
-    ``OLLAMA_MODEL`` stays a test seam and wins when set. Otherwise the text
-    model configured in best-engine-ai-helper (``BEST_LLM_TEXT``), replaced by
-    the server's own model when it holds exactly one.
-    """
-    if seam := os.environ.get("OLLAMA_MODEL", "").strip():
-        return seam
-    from best_engine_ai_helper import config, server
-
-    return server.pick_model(config.text_model(), served)
 
 
 def _build_transcript_excerpt(cues: list[dict[str, Any]], max_cues: int = 120) -> str:
