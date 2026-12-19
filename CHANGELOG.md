@@ -6,7 +6,7 @@
 
 ### Fixed
 
-- **`translate` and `name` ask for `mistral-5-nano` when nobody named a model.** They fell back on best-engine-ai-helper's own default, `qwen3:8b`, chosen for any user of that package: on a server holding several models, they asked for one the suite does not use. Both now resolve through `scripts/_llm.py`, as accessibility's drafter does: `OLLAMA_MODEL`, then `BEST_LLM_TEXT` (environment, then saved selection), then `mistral-5-nano`. `tests/test_the_suite_model_is_named.py`.
+- **`translate` and `name` ask for `mistral-5-nano` when nobody named a model.** They fell back on best-engine-ai-helper's own default, an Ollama model chosen for any user of that package: on a server holding several models, they asked for one the suite does not use. Both now resolve through `scripts/_llm.py`, as accessibility's drafter does: `OLLAMA_MODEL`, then `BEST_LLM_TEXT` (environment, then saved selection), then `mistral-5-nano`. `tests/test_the_suite_model_is_named.py`.
 - The capped-extra table reads best-engine-ai-helper 1.14.1, the new floor. A `_lang.py` sync test that skipped on every run is gone; the hub's `sync_helpers.py` keeps the copies identical.
 
 ### Changed

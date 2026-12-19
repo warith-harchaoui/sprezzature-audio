@@ -1,7 +1,7 @@
 """
 Where nobody named a model, the scripts ask for the suite's, not the package's.
 
-best-engine-ai-helper's built-in text model (``qwen3:8b`` on Ollama) is chosen
+best-engine-ai-helper's built-in text model (an Ollama model) is chosen
 for any user of that package. ``translate_captions`` and
 ``name_from_transcript`` fell back on it, so on a machine with nothing set and
 a server holding several models they asked for one this suite does not use.
@@ -41,7 +41,7 @@ def blank(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
 
 def test_a_blank_machine_asks_for_the_suite_model(blank: pytest.MonkeyPatch) -> None:
     assert _llm.named_model() == "mistral-5-nano"
-    assert _llm.resolve_model(["qwen3:8b", "mistral-5-nano"]) == "mistral-5-nano"
+    assert _llm.resolve_model(["other-model", "mistral-5-nano"]) == "mistral-5-nano"
 
 
 def test_a_named_model_wins(blank: pytest.MonkeyPatch) -> None:

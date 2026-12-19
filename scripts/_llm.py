@@ -4,7 +4,7 @@ _llm: the model server and the model id, for every script that asks one.
 ``name_from_transcript`` and ``translate_captions`` each carried their own
 copy of these three functions, and both copies fell back on
 best-engine-ai-helper's built-in text model. That default is the package's,
-chosen for any user (``qwen3:8b`` on Ollama), while this suite runs on
+chosen for any user (an Ollama model), while this suite runs on
 ``mistral-5-nano``: on a machine where nobody named a model, a server holding
 several models was asked for one the suite does not use.
 
