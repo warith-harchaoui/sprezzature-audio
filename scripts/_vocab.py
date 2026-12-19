@@ -12,8 +12,8 @@ its model.
 Two scripts in the wider sprezzature-* suite use it this way: this
 repository's own :mod:`captions_from_whisper` (which runs Whisper, through
 whisper.cpp / pywhispercpp), and a sibling repository's
-:mod:`alt_from_ollama` (which runs a vision model, Qwen3-VL, through
-Ollama). Both accept the vocabulary in any of four shapes, and it is this
+:mod:`alt_from_ollama` (which runs a vision model on an OpenAI-compatible
+server). Both accept the vocabulary in any of four shapes, and it is this
 module's job to figure out which shape was given and turn it into a plain
 list of terms:
 
@@ -28,7 +28,7 @@ list of terms:
 This module stops at that plain list of terms; each calling script builds
 its own final prompt text from the list, because the two models expect
 different wording (Whisper's ``initial_prompt`` field reads naturally as a
-sentence, while Qwen3-VL expects an instruction).
+sentence, while an instruction model expects an instruction).
 
 When no explicit list is given, the extractor scans a source file for text
 that is *likely* to be a meaningful name, based on three patterns: text

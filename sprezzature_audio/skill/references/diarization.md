@@ -5,7 +5,7 @@ transcript-based LLM (large language model, the kind of AI model that reads and 
 
 ## Pipeline
 
-![The pipeline, top to bottom. Audio or video goes to sprezzature-audio-captions, then sprezzature-audio-diarize. Its turns go to either sprezzature-audio-identify (voice reference clips) or sprezzature-audio-name (vocatives, self-introductions, optional Ollama). Both write speakers.json, which sprezzature-audio-pipeline merges into speaker-labelled VTT (WebVTT, the web's subtitle file), SRT (SubRip Text, the older subtitle file) and plain text.](diarization-pipeline.svg)
+![The pipeline, top to bottom. Audio or video goes to sprezzature-audio-captions, then sprezzature-audio-diarize. Its turns go to either sprezzature-audio-identify (voice reference clips) or sprezzature-audio-name (vocatives, self-introductions, optional language model). Both write speakers.json, which sprezzature-audio-pipeline merges into speaker-labelled VTT (WebVTT, the web's subtitle file), SRT (SubRip Text, the older subtitle file) and plain text.](diarization-pipeline.svg)
 
 ## Models
 
@@ -14,11 +14,11 @@ transcript-based LLM (large language model, the kind of AI model that reads and 
 | **Sortformer**: end-to-end diarization transformer | "who spoke when" for up to 4 concurrent speakers | `nvidia/diar_sortformer_4spk-v1` |
 | **TitaNet-Large**: 192-D speaker-verification embeddings | "who is who" by matching against reference clips | `nvidia/speakerverification_en_titanet_large` |
 | **whisper.cpp** (via vocal-helper → pywhispercpp) | captions / transcript | `ggml-large-v3-turbo` |
-| **Qwen3-VL** (via Ollama, optional) | name inference from transcript | `qwen3-vl:8b` |
+| **Any text LLM** (OpenAI-compatible server, optional) | name inference from transcript | `BEST_LLM_TEXT` |
 
 Override the NeMo checkpoints and the Whisper model with `--model`; the
-captioner also reads `SPREZZATURE_WHISPER_MODEL`. The naming model is fixed at
-`qwen3-vl:8b`, the one authorized LLM, and is not a flag.
+captioner also reads `SPREZZATURE_WHISPER_MODEL`. The naming model is
+`BEST_LLM_TEXT`, or the server's own model when it holds a single one.
 
 ## Install
 
@@ -81,9 +81,10 @@ detector:
 * **Rule pass** (fast, offline): regex for self-introduction
   patterns (English and French) and turn-initial / turn-final vocatives. Each
   match carries a confidence score; the highest wins per speaker.
-* **LLM pass** (opt-in via `--ollama`): sends a compact JSON (JavaScript Object Notation, plain text in named fields) prompt
-  to a local Ollama daemon through best-engine-ai-helper (`--url` or
-  `OLLAMA_URL` for the endpoint).
+* **LLM pass** (opt-in via `--llm`, formerly `--ollama`): sends a compact
+  JSON (JavaScript Object Notation, plain text in named fields) prompt
+  through best-engine-ai-helper to any OpenAI-compatible server (`--url`, or
+  `BEST_LLM_BASE_URL` for the endpoint).
   Handles ambiguous cases the regex misses.
 
 ```bash
@@ -91,14 +92,14 @@ detector:
 sprezzature-audio-name interview.speakers.vtt \
     --out interview.speakers.json
 
-# Rule pass + local Ollama refinement
-sprezzature-audio-name interview.speakers.vtt --ollama \
+# Rule pass + refinement by a language model
+sprezzature-audio-name interview.speakers.vtt --llm \
     --out interview.speakers.json
 
 # From an un-merged pair
 sprezzature-audio-name interview.vtt \
     --diarization interview.diarization.json \
-    --ollama --out interview.speakers.json
+    --llm --out interview.speakers.json
 ```
 
 Prior art the rule pass is modelled on:

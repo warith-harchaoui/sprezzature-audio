@@ -71,8 +71,8 @@ sprezzature-audio-pipeline --captions meeting.vtt --diarization meeting.diarizat
 sprezzature-audio-name meeting.speakers.vtt --out meeting.speakers.json
 # Writes: meeting.speakers.json  {"0": "Alice", "1": "Bob"}
 
-# Add a pass through a local model (needs Ollama running)
-sprezzature-audio-name meeting.vtt --diarization meeting.diarization.json --ollama
+# Add a pass through a language model (needs an OpenAI-compatible server)
+sprezzature-audio-name meeting.vtt --diarization meeting.diarization.json --llm
 # Writes: meeting.speakers.json
 ```
 

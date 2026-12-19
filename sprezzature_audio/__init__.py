@@ -18,8 +18,9 @@ The understanding half, four models, one per question:
   together and two different people land far apart; matching a diarized
   speaker against a labelled reference sample this way is how a name gets
   attached.
-- A local LLM (reached through Ollama, no cloud call) translates the
-  transcript into another language once it has speaker labels.
+- A text model on any OpenAI-compatible server (llama.cpp, vLLM, LM Studio,
+  Ollama, a cloud provider) translates the transcript into another language
+  once it has speaker labels.
 
 The speaking half, three engines reached through ``speaker-helper``: Kokoro,
 an 82M-parameter text-to-speech model run through ONNX, phonemising through
@@ -146,6 +147,7 @@ _LAZY: dict[str, str] = {
     "match_speakers": "identify_from_titanet",
     # translation
     "detect_source_language": "translate_captions",
+    "make_llm_translator": "translate_captions",
     "make_ollama_translator": "translate_captions",
     "resolve_target_language": "translate_captions",
     "translate_cues": "translate_captions",

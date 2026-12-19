@@ -69,7 +69,7 @@ TOOLS: dict[str, tuple[str, str, str]] = {
         "name_from_transcript",
         "",
         "Guess the speakers' names from what they say: introduction and "
-        "vocative patterns, plus a local-model pass with --ollama.",
+        "vocative patterns, plus a model pass with --llm.",
     ),
     "translate": (
         "translate_captions",

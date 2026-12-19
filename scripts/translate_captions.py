@@ -14,8 +14,8 @@ The design mirrors the alt-text language logic in a sibling repository's
 language the audio itself is in (what :mod:`captions_from_whisper`
 already produced), while the *translation*'s target language is decided
 by the surrounding text, meaning the prose around the media on the page
-that will embed it, detected the same way, then translated by the one
-LLM this project is authorized to call (``qwen3-vl:8b``, through Ollama).
+that will embed it, detected the same way, then translated by a text
+model on any OpenAI-compatible server.
 The two tracks are labelled the way the W3C, the organization that sets
 web standards, specifies for a `<track>` element:
 
@@ -28,7 +28,7 @@ The translation step only ever reads the already-produced ``.vtt``/
 ``.srt`` file; it never touches audio, which keeps it decoupled from
 whichever engine produced the captions in the first place
 (``vocal-helper``, in this project's case). Cues are sent to the model
-in **batched windows**, several consecutive cues in a single Ollama call,
+in **batched windows**, several consecutive cues in a single model call,
 so the model can see the sentences around each one and keep a sentence
 that spans two cues coherent, rather than translating each cue in total
 isolation. Each translated line is then matched back one-to-one to its
@@ -53,9 +53,10 @@ Usage
 
 Notes
 -----
-* Python 3.10+. Needs a reachable local Ollama daemon
-  (``http://localhost:11434``) serving ``qwen3-vl:8b``, the one model this
-  project authorizes for this task (it is not user-selectable).
+* Python 3.10+. Needs one OpenAI-compatible server (llama.cpp's
+  ``llama-server``, vLLM, LM Studio, Ollama, a cloud provider), found at
+  ``BEST_LLM_BASE_URL`` (default ``http://localhost:11434``) or ``--url``.
+  The text model is ``BEST_LLM_TEXT``; a server holding one model uses it.
   ``langdetect`` (a base dependency) sharpens
   language detection, but the script still works, a little less
   precisely, without it.
@@ -72,7 +73,6 @@ from __future__ import annotations
 import json
 import os
 import sys
-import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
@@ -86,26 +86,22 @@ from caption_diarize import parse_caption_cues  # noqa: E402
 
 # Every LLM/VLM call across sprezzature-* routes through this one function,
 # no script imports an Ollama/OpenAI/LangChain client directly. The call
-# below names the backend, the server (``--url``) and the model itself, so of
-# the SPREZZATURE_LLM_* environment variables only the timeout applies.
+# speaks the OpenAI wire format to the server ``--url`` names, the only thing
+# this script requires; best-engine-ai-helper's ``server`` module builds it.
 #
 # ``best-engine-ai-helper`` is a base dependency since 2026-11-01, but the
 # import is still deferred to inside the translator closure built by
-# ``make_ollama_translator``, the same policy CODING.md sets for NeMo /
+# ``make_llm_translator``, the same policy CODING.md sets for NeMo /
 # vocal-helper / numpy, so that importing this module (and its pure
 # cue-handling functions) does not pay for the LLM client.
 
 # ── Module-level configuration ────────────────────────────────────────────────
 
-#: Default local Ollama endpoint (same as :mod:`alt_from_ollama` /
-#: :mod:`name_from_transcript`).
-DEFAULT_OLLAMA_URL: str = os.environ.get("OLLAMA_URL", "http://localhost:11434")
+#: Shown as ``--url``'s default; the value itself is read when the command
+#: runs, from best-engine-ai-helper's ``config.base_url()``.
+URL_DEFAULT_HELP: str = "BEST_LLM_BASE_URL, else http://localhost:11434"
 
-#: The one authorized model: qwen3-vl:8b (via Ollama). No other tag, no MLX.
-#: Not a CLI knob; ``OLLAMA_MODEL`` survives only as a test seam.
-DEFAULT_OLLAMA_MODEL: str = "qwen3-vl:8b"
-
-#: How many cues to send per Ollama call. Big enough to give the model
+#: How many cues to send per model call. Big enough to give the model
 #: cross-cue context (so a sentence split across cues translates as one),
 #: small enough to keep the strict-JSON reply reliable on an 8B model.
 DEFAULT_BATCH_SIZE: int = 8
@@ -212,7 +208,7 @@ def render_vtt(cues: list[dict[str, object]]) -> str:
     )
 
 
-# ── Translation core (pure; Ollama injected as a seam) ────────────────────────
+# ── Translation core (pure; the model injected as a seam) ─────────────────────
 
 
 def translate_cues(
@@ -283,49 +279,61 @@ def translate_cues(
     return [{**cue, "text": new_text} for cue, new_text in zip(cues, out_texts)]
 
 
-# ── Ollama plumbing (the one authorized LLM: qwen3-vl:8b) ────────────────────────
+# ── Model plumbing: any OpenAI-compatible server ─────────────────────────────
 
 
-def _reachable(url: str) -> bool:
+def _default_url() -> str:
+    """Return the configured server address (``BEST_LLM_BASE_URL``, ...)."""
+    from best_engine_ai_helper import config
+
+    return config.base_url()
+
+
+def _served(url: str) -> list[str] | None:
     """
-    Return ``True`` when the Ollama daemon answers ``/api/tags``.
+    Return the model ids the server lists on ``GET /v1/models``.
 
     Parameters
     ----------
     url : str
-        Ollama base URL.
+        Server base URL, with or without ``/v1``.
 
     Returns
     -------
-    bool
-        Whether the daemon responded within the probe timeout.
+    list of str or None
+        ``None`` when no OpenAI-compatible server answers there.
     """
-    try:
-        with urllib.request.urlopen(url.rstrip("/") + "/api/tags", timeout=1.5) as fh:
-            return fh.status == 200
-    except Exception:  # noqa: BLE001 (any failure means "not reachable")
-        return False
+    from best_engine_ai_helper import server
+
+    return server.served_models(url)
 
 
-def _resolve_ollama_model(base: str) -> str:
+def _resolve_model(served: list[str] | None) -> str:
     """
-    Return the model tag to send: the ``OLLAMA_MODEL`` test seam, else ``base``.
+    Return the model id to send.
+
+    ``OLLAMA_MODEL`` stays a test seam and wins when set. Otherwise the text
+    model configured in best-engine-ai-helper (``BEST_LLM_TEXT``), replaced
+    by the server's own model when it holds exactly one.
 
     Parameters
     ----------
-    base : str
-        The canonical model (``qwen3-vl:8b``).
+    served : list of str or None
+        What the server lists, from :func:`_served`.
 
     Returns
     -------
     str
-        Model tag. ``OLLAMA_MODEL`` exists only so tests can point at a
-        stub; it is never surfaced as a user-facing option.
+        Model id.
     """
-    return os.environ.get("OLLAMA_MODEL", "").strip() or base
+    if seam := os.environ.get("OLLAMA_MODEL", "").strip():
+        return seam
+    from best_engine_ai_helper import config, server
+
+    return server.pick_model(config.text_model(), served)
 
 
-def make_ollama_translator(
+def make_llm_translator(
     *,
     url: str,
     model: str,
@@ -333,7 +341,7 @@ def make_ollama_translator(
     target_lang: str,
 ) -> Callable[[list[str]], list[str]]:
     """
-    Build a ``list[str] -> list[str]`` translator backed by local Ollama.
+    Build a ``list[str] -> list[str]`` translator backed by an OpenAI-compatible server.
 
     The returned callable sends a window of cue texts as a numbered JSON
     object and expects the same keys back, each value translated. Order
@@ -343,10 +351,10 @@ def make_ollama_translator(
     Parameters
     ----------
     url : str
-        Ollama endpoint. The model call goes here, the same server the
+        Server base URL. The model call goes here, the same server the
         command line probes.
     model : str
-        Model tag (``qwen3-vl:8b``).
+        Model id.
     source_lang : str
         Two-letter source language code (a hint for the model).
     target_lang : str
@@ -371,19 +379,15 @@ def make_ollama_translator(
 
     # The server the CLI probed is the server the call goes to. Without an
     # engine descriptor `chat` falls back to best-engine-ai-helper's own
-    # endpoint setting (`SPREZZATURE_LLM_BASE_URL`, default localhost), so
-    # `--url` used to gate the call without ever reaching it: in a container
-    # the probe passed against the `ollama` service and the translation went
-    # to localhost.
-    engine: dict[str, object] = {
-        "backend": "ollama",
-        "base_url": url,
-        "llm": {"model": model},
-    }
-
+    # endpoint setting, so `--url` used to gate the call without ever
+    # reaching it: in a container the probe passed against one service and
+    # the translation went to localhost.
     def translate(window: list[str]) -> list[str]:
-        """Translate one window of cue texts via Ollama, preserving order."""
+        """Translate one window of cue texts, preserving order."""
+        from best_engine_ai_helper import server
         from best_engine_ai_helper.llm import chat as _llm_chat
+
+        engine = server.engine(text=model, vision=model, base_url=url)
 
         # Number the lines 1..K so we can map the reply back positionally.
         payload: dict[str, str] = {str(n + 1): text for n, text in enumerate(window)}
@@ -397,7 +401,7 @@ def make_ollama_translator(
                 )
             ).strip()
         except Exception as exc:  # noqa: BLE001
-            raise TranslationError(f"Ollama call failed: {exc}") from exc
+            raise TranslationError(f"model call failed: {exc}") from exc
         try:
             mapping = json.loads(raw)
         except json.JSONDecodeError as exc:
@@ -416,6 +420,10 @@ def make_ollama_translator(
         return out
 
     return translate
+
+
+#: Former name, from when the translator could only reach Ollama.
+make_ollama_translator = make_llm_translator
 
 
 # ── Two-track snippet ──────────────────────────────────────────────────────────
@@ -470,7 +478,7 @@ def two_track_snippet(
     "sprezzature-audio-translate",
     help=(
         "Translate an existing .vtt/.srt into the surrounding-text language "
-        "via the local Ollama model and emit a two-track <video> snippet "
+        "via a model on any OpenAI-compatible server and emit a two-track <video> snippet "
         "(native captions + translated subtitles). Runs on captions only, "
         "no audio, decoupled from the caption backend."
     ),
@@ -516,10 +524,10 @@ def two_track_snippet(
 )
 @click.option(
     "--url",
-    "ollama_url",
-    default=DEFAULT_OLLAMA_URL,
-    show_default=True,
-    help="Ollama endpoint URL.",
+    "server_url",
+    default=None,
+    show_default=URL_DEFAULT_HELP,
+    help="Base URL of the OpenAI-compatible server.",
 )
 @click.option(
     "--batch-size",
@@ -537,7 +545,7 @@ def _cli(
     context: str,
     media: str | None,
     out: Path | None,
-    ollama_url: str,
+    server_url: str | None,
     batch_size: int,
 ) -> int:
     """Click command body; returns an int exit code."""
@@ -572,24 +580,29 @@ def _cli(
         )
         return 0
 
-    # Translation requires the model; fail loud if the daemon is absent,
+    # Translation requires the model; fail loud if the server is absent,
     # unlike the optional LLM refinement in name_from_transcript.
-    if not _reachable(ollama_url):
+    from best_engine_ai_helper import server
+
+    url: str = server_url or _default_url()
+    served = _served(url)
+    if served is None:
         click.echo(
-            f"Ollama not reachable at {ollama_url}. Start it and pull the "
-            "model:\n    ollama serve\n    ollama pull qwen3-vl:8b",
+            f"Cannot reach {server.describe(url)}. Start any server that "
+            "answers /v1/chat/completions (llama-server, vLLM, LM Studio, "
+            "Ollama...) or pass --url.",
             err=True,
         )
         return 1
 
-    resolved_model: str = _resolve_ollama_model(DEFAULT_OLLAMA_MODEL)
+    resolved_model: str = _resolve_model(served)
     click.echo(
         f"→ Translating {len(cues)} cues {source_lang}→{resolved_target} "
-        f"via Ollama ({resolved_model} @ {ollama_url})…",
+        f"via {resolved_model} @ {url}…",
         err=True,
     )
-    translator = make_ollama_translator(
-        url=ollama_url,
+    translator = make_llm_translator(
+        url=url,
         model=resolved_model,
         source_lang=source_lang,
         target_lang=resolved_target,

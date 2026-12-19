@@ -29,7 +29,7 @@ Fifteen tools. Each one is its own command, and each one is also a sub-command o
 | `sprezzature-audio-diarize` | `diarize` | An RTTM file and a `.diarization.json` turn list, through NeMo Sortformer (a checkpoint built for up to 4 speakers). |
 | `sprezzature-audio-identify` | `identify` | A `.speakers.json` that maps each diarized speaker to a name, by matching TitaNet embeddings against a folder of reference WAV files (`--refs`, one file per known speaker). |
 | `sprezzature-audio-pipeline` | `pipeline` | A speaker-labelled WebVTT, SRT or plain text, merged from a caption file and a `.diarization.json` already on disk (and optionally a `.speakers.json`). It takes no media file. |
-| `sprezzature-audio-name` | `name` | A `speakers.json` guessed from the transcript itself: self-introduction and vocative patterns, plus a local-model pass when `--ollama` is given. |
+| `sprezzature-audio-name` | `name` | A `speakers.json` guessed from the transcript itself: self-introduction and vocative patterns, plus a pass through a language model when `--llm` is given. |
 | `sprezzature-audio-translate` | `translate` | A translated `.vtt` (`<stem>.<lang>.vtt`) and a two-track `<video>` snippet on standard output, through a local model. The target language is `--lang`, or detected from the surrounding page (`--in`, `--context`). |
 
 ### Checking the result
@@ -172,8 +172,8 @@ audio.transcribe(Path("talk.mp4"), fmt="vtt")      # Whisper, through vocal-help
 audio.diarize(Path("talk.mp4"))                    # NeMo Sortformer
 
 rows = audio.parse_caption_cues(open("talk.vtt").read())
-translate = audio.make_ollama_translator(
-    url="http://localhost:11434", model="qwen3-vl:8b", source_lang="en", target_lang="fr"
+translate = audio.make_llm_translator(
+    url="http://localhost:8080", model="mistral-5-nano", source_lang="en", target_lang="fr"
 )
 audio.translate_cues(rows, translate_batch=translate)
 
@@ -211,10 +211,10 @@ MCP (Model Context Protocol) is how an agent host calls tools. `sprezzature-audi
 docker compose up -d                       # the API on localhost:8000
 curl -s localhost:8000/health
 docker compose run --rm api sprezzature-audio-captions /work/talk.mp4
-docker compose --profile translate up -d   # adds an Ollama server for translate and name
+docker compose --profile translate up -d   # adds a model server (Ollama) for translate and name
 ```
 
-The image installs the package with `ffmpeg` and `espeak-ng`, and its default command is `sprezzature-audio-mcp --host 0.0.0.0 --port 8000`: one process on one port serves the HTTP routes and the MCP endpoint at `/mcp`. Files go through `./work`, mounted at `/work`; the Whisper and NeMo caches go to the named volume `audio-cache` through `SPREZZATURE_CACHE_DIR`, and the narration weights, which do not follow that variable, to a second one, `voice-cache`, mounted on the container's `~/.cache`. Both survive `docker compose down`; `down -v` deletes them. `OLLAMA_URL` points at the `ollama` service. The long tools run as commands in the same image.
+The image installs the package with `ffmpeg` and `espeak-ng`. Its default command is `sprezzature-audio-mcp --host 0.0.0.0 --port 8000`: one process on one port serves the HTTP routes and the MCP endpoint at `/mcp`. Files go through `./work`, mounted at `/work`. The Whisper and NeMo caches go to the named volume `audio-cache` through `SPREZZATURE_CACHE_DIR`. The narration weights ignore that variable and go to a second volume, `voice-cache`, mounted on the container's `~/.cache`. Both volumes survive `docker compose down`, while `down -v` deletes them. `OLLAMA_URL` points at the `ollama` service, which answers the OpenAI routes the two tools call. The long tools run as commands in the same image.
 
 ## Agent skill
 
@@ -245,7 +245,7 @@ Without `--install` it only reports. With it, an existing copy that differs is m
 | ASR (speech to text) | `large-v3-turbo` by default, or any other GGML Whisper weights (the compact format whisper.cpp expects) | vocal-helper / whisper.cpp |
 | Diarization (who spoke when) | `nvidia/diar_sortformer_4spk-v1` | NeMo |
 | Speaker identification (matching a voice to a reference sample) | `nvidia/speakerverification_en_titanet_large` | NeMo |
-| Translation and name guessing | `qwen3-vl:8b`, through the Ollama server at `--url` | best-engine-ai-helper |
+| Translation and name guessing | `BEST_LLM_TEXT` (default `mistral-5-nano`), or the one model the server holds, on the OpenAI-compatible server at `--url` | best-engine-ai-helper |
 | Narration | Kokoro, OpenVoice, Chatterbox, chosen per reading by the router | speaker-helper |
 
 Every file produced with a model (transcript, translation, speaker-labelled captions, narration) says so in its metadata only: a WebVTT `NOTE` block before the first cue, a comment tag in the audio file ("generated with the help of sprezzature AI by deraison.ai" and its French twin); SubRip has no header, so it is left as is. Nothing audible, nothing on screen.
@@ -257,8 +257,10 @@ Every file produced with a model (transcript, translation, speaker-labelled capt
 | `SPREZZATURE_WHISPER_MODEL` | Override the Whisper model path or alias |
 | `SPREZZATURE_CACHE_DIR` | Cache root for Whisper weights, NeMo checkpoints and results (default `~/.cache/sprezzature-skill`). Narration weights ignore it: Kokoro and OpenVoice go under `~/.cache/sprezzature-skill`, Chatterbox under `~/.cache/huggingface` |
 | `SPREZZATURE_NO_CACHE` | Set to any value to disable the transcription and diarization result cache |
-| `OLLAMA_URL` | Default of the `--url` of `translate` and `name`: the Ollama server they check and then call (default `http://localhost:11434`) |
-| `SPREZZATURE_LLM_TIMEOUT` | Per-request timeout, in seconds, of the LLM (large language model) call that best-engine-ai-helper makes for `translate` and `name` (default 120). The backend and server are not read from the environment: those two tools name Ollama at `--url` themselves |
+| `BEST_LLM_BASE_URL` | Default of the `--url` of `translate` and `name`, the server they check and then call. Any server that answers `/v1/models` and `/v1/chat/completions` will do: llama.cpp, vLLM, LM Studio, Ollama, a cloud provider. Default `http://localhost:11434`; the older `OLLAMA_URL` is still read |
+| `BEST_LLM_TEXT` | Model these two tools ask for (default `mistral-5-nano`, Mistral 5 Nano). A server that holds a single model answers with that one |
+| `BEST_LLM_API_KEY` | Bearer token for a server that wants one; most local servers need none |
+| `SPREZZATURE_LLM_TIMEOUT` | Per-request timeout, in seconds, of the LLM (large language model) call that best-engine-ai-helper makes for `translate` and `name` (default 120). The two tools always speak the OpenAI format to `--url`, so `BEST_LLM_BACKEND` does not apply to them |
 | `SPREZZATURE_AUDIO_HOST`, `SPREZZATURE_AUDIO_PORT` | Default bind address of `sprezzature-audio-mcp` |
 
 ## License

@@ -27,14 +27,14 @@ transcript:
    evidence within one conversation are all resolved by picking the
    highest-confidence attribution per speaker id.
 
-2. **LLM pass**: optional; runs only when ``--ollama`` is passed or
-   ``OLLAMA_URL`` is reachable. Sends a compact JSON prompt to a local
-   Ollama daemon and expects a JSON mapping in return. Same fixed
-   model / URL as :mod:`alt_from_ollama` (``qwen3-vl:8b``, the one
-   authorized LLM, + ``http://localhost:11434``). The model is not
-   selectable by a normal user; the ``OLLAMA_MODEL`` environment variable
-   exists only to let the test suite substitute a fake model, a "test
-   seam," and is not meant to be set otherwise.
+2. **LLM pass**: optional; runs only when ``--llm`` (or its former
+   spelling ``--ollama``) is passed and an OpenAI-compatible server
+   answers at ``--url`` (default ``BEST_LLM_BASE_URL``, else
+   ``http://localhost:11434``). Sends a compact JSON prompt and expects a
+   JSON mapping in return. The model is ``BEST_LLM_TEXT``, or the
+   server's own model when it holds exactly one; the ``OLLAMA_MODEL``
+   environment variable exists only to let the test suite substitute a
+   fake model, a "test seam," and is not meant to be set otherwise.
 
 Whichever pass returns the higher-confidence label per speaker wins.
 
@@ -81,14 +81,14 @@ Usage
     python name_from_transcript.py interview.speakers.vtt \\
         --out interview.speakers.json
 
-    # Rule pass + LLM refinement via local Ollama
-    python name_from_transcript.py interview.speakers.vtt --ollama \\
+    # Rule pass + LLM refinement on any OpenAI-compatible server
+    python name_from_transcript.py interview.speakers.vtt --llm \\
         --out interview.speakers.json
 
     # From an un-merged pair (captions + diarization)
     python name_from_transcript.py interview.vtt \\
         --diarization interview.diarization.json \\
-        --ollama --out interview.speakers.json
+        --llm --out interview.speakers.json
 
 Author
 ------
@@ -101,7 +101,6 @@ import json
 import os
 import re
 import sys
-import urllib.request
 from pathlib import Path
 from pathlib import Path as _PathHelper
 from typing import Any
@@ -117,8 +116,8 @@ from caption_diarize import (  # noqa: E402
 
 # Every LLM/VLM call across sprezzature-* routes through this one function,
 # no script imports an Ollama/OpenAI/LangChain client directly. The call
-# below names the backend, the server (``--url``) and the model itself, so of
-# the SPREZZATURE_LLM_* environment variables only the timeout applies.
+# speaks the OpenAI wire format to the server ``--url`` names, the only thing
+# this pass requires; best-engine-ai-helper's ``server`` module builds it.
 #
 # ``best-engine-ai-helper`` is a base dependency since 2026-11-01, and the
 # import is still deferred to inside ``_llm_pass``, the same policy CODING.md
@@ -127,12 +126,9 @@ from caption_diarize import (  # noqa: E402
 
 # ── Configuration ──────────────────────────────────────────────────────────
 
-#: Default local Ollama endpoint (same as :mod:`alt_from_ollama`).
-DEFAULT_OLLAMA_URL: str = os.environ.get("OLLAMA_URL", "http://localhost:11434")
-
-#: Default vision/text-friendly Ollama base tag.
-#: The one authorized model: qwen3-vl:8b (via Ollama). No other tag, no MLX.
-DEFAULT_OLLAMA_MODEL: str = "qwen3-vl:8b"
+#: Shown as ``--url``'s default; the value itself is read when the command
+#: runs, from best-engine-ai-helper's ``config.base_url()``.
+URL_DEFAULT_HELP: str = "BEST_LLM_BASE_URL, else http://localhost:11434"
 
 #: Names shorter than this are usually stopwords (Al, Ed, Jo). Not banned
 #: outright; the rule pass just requires stronger evidence.
@@ -364,25 +360,35 @@ def _pick_best(candidates: dict[str, list[tuple[str, float]]]) -> dict[str, tupl
     return picked
 
 
-# ── LLM pass (local Ollama, optional) ──────────────────────────────────────
+# ── LLM pass (any OpenAI-compatible server, optional) ──────────────────────
 
 
-def _reachable(url: str) -> bool:
-    """Return True when the Ollama daemon responds to ``/api/tags``."""
-    try:
-        with urllib.request.urlopen(url.rstrip("/") + "/api/tags", timeout=1.5) as fh:
-            return fh.status == 200
-    except Exception:  # noqa: BLE001
-        return False
+def _default_url() -> str:
+    """Return the configured server address (``BEST_LLM_BASE_URL``, ...)."""
+    from best_engine_ai_helper import config
+
+    return config.base_url()
 
 
-def _resolve_ollama_model(base: str) -> str:
-    """Return the model tag to send: the ``OLLAMA_MODEL`` override, else ``base``.
+def _served(url: str) -> list[str] | None:
+    """Return the ids listed on ``GET /v1/models``, ``None`` when no server answers."""
+    from best_engine_ai_helper import server
 
-    ``base`` defaults to the registry-standard ``qwen3-vl:8b`` (pullable on any
-    box). No ``-mlx`` auto-suffix: that only named a maintainer-local build.
+    return server.served_models(url)
+
+
+def _resolve_model(served: list[str] | None) -> str:
+    """Return the model id to send.
+
+    ``OLLAMA_MODEL`` stays a test seam and wins when set. Otherwise the text
+    model configured in best-engine-ai-helper (``BEST_LLM_TEXT``), replaced by
+    the server's own model when it holds exactly one.
     """
-    return os.environ.get("OLLAMA_MODEL", "").strip() or base
+    if seam := os.environ.get("OLLAMA_MODEL", "").strip():
+        return seam
+    from best_engine_ai_helper import config, server
+
+    return server.pick_model(config.text_model(), served)
 
 
 def _build_transcript_excerpt(cues: list[dict[str, Any]], max_cues: int = 120) -> str:
@@ -419,14 +425,14 @@ def _llm_pass(
     model: str,
     seed_names: dict[str, tuple[str, float]],
 ) -> dict[str, tuple[str, float]]:
-    """Ask a local Ollama model to name the speakers.
+    """Ask a model on an OpenAI-compatible server to name the speakers.
 
     Parameters
     ----------
     cues : list of dict
         Speaker-attributed cues.
     url : str
-        Ollama endpoint (``http://localhost:11434``). The call goes here.
+        Server base URL. The call goes here.
     model : str
         Model tag to send.
     seed_names : dict of str to (str, float)
@@ -438,6 +444,7 @@ def _llm_pass(
     dict of str to (str, float)
         LLM-derived candidates.
     """
+    from best_engine_ai_helper import server
     from best_engine_ai_helper.llm import chat as _llm_chat
 
     speaker_ids = sorted({str(c.get("speaker_id", c.get("speaker"))) for c in cues})
@@ -466,16 +473,16 @@ def _llm_pass(
                 model=model,
                 # The server the caller probed, not best-engine-ai-helper's
                 # own default: otherwise `--url` gates a call it never reaches.
-                engine={"backend": "ollama", "base_url": url, "llm": {"model": model}},
+                engine=server.engine(text=model, vision=model, base_url=url),
             )
         ).strip()
     except Exception as exc:  # noqa: BLE001
-        print(f"[warn] Ollama call failed: {exc}", file=sys.stderr)
+        print(f"[warn] model call failed: {exc}", file=sys.stderr)
         return {}
     try:
         mapping = json.loads(raw)
     except json.JSONDecodeError:
-        # Some Ollama backends still wrap the JSON in ``\n\n``; be forgiving.
+        # Some models still wrap the JSON in prose or fences; be forgiving.
         m = re.search(r"\{[^{}]+\}", raw, re.DOTALL)
         if not m:
             return {}
@@ -540,14 +547,14 @@ def _merge(*passes: dict[str, tuple[str, float]]) -> dict[str, str]:
     "sprezzature-audio-name",
     help=(
         "Guess speaker names from a diarized transcript using self-"
-        "introduction + vocative patterns and, optionally, a local "
-        "Ollama pass. Writes the same speakers.json identify_from_titanet "
+        "introduction + vocative patterns and, optionally, a pass on "
+        "any OpenAI-compatible server. Writes the same speakers.json identify_from_titanet "
         "produces, so caption_diarize consumes it unchanged."
     ),
     epilog=(
         "Examples:\n"
         "  sprezzature-audio-name interview.speakers.vtt --out interview.speakers.json\n"
-        "  sprezzature-audio-name interview.vtt --diarization interview.diarization.json --ollama\n"
+        "  sprezzature-audio-name interview.vtt --diarization interview.diarization.json --llm\n"
     ),
 )
 @click.argument("transcript", type=click.Path(path_type=Path))
@@ -566,25 +573,26 @@ def _merge(*passes: dict[str, tuple[str, float]]) -> dict[str, str]:
     help="Output speakers.json. Default: sibling '<stem>.speakers.json'.",
 )
 @click.option(
+    "--llm",
     "--ollama",
-    "use_ollama",
+    "use_llm",
     is_flag=True,
     default=False,
-    help="Run the LLM refinement pass via local Ollama.",
+    help="Run the LLM refinement pass on an OpenAI-compatible server (--ollama: former name).",
 )
 @click.option(
     "--url",
-    "ollama_url",
-    default=DEFAULT_OLLAMA_URL,
-    show_default=True,
-    help="Ollama endpoint URL.",
+    "server_url",
+    default=None,
+    show_default=URL_DEFAULT_HELP,
+    help="Base URL of the OpenAI-compatible server.",
 )
 def _cli(
     transcript: Path,
     diarization_path: Path | None,
     out: Path | None,
-    use_ollama: bool,
-    ollama_url: str,
+    use_llm: bool,
+    server_url: str | None,
 ) -> int:
     """Click command body; returns an int exit code."""
     if not transcript.is_file():
@@ -619,14 +627,19 @@ def _cli(
     rule_final = _pick_best(rule_candidates)
 
     llm_final: dict[str, tuple[str, float]] = {}
-    if use_ollama and _reachable(ollama_url):
-        # The model is fixed at qwen3-vl:8b (the one authorized LLM); not a CLI
-        # knob. ``OLLAMA_MODEL`` remains only as a test seam.
-        resolved_model = _resolve_ollama_model(DEFAULT_OLLAMA_MODEL)
-        print(f"→ Refining with Ollama ({resolved_model} @ {ollama_url})…", file=sys.stderr)
-        llm_final = _llm_pass(cues, url=ollama_url, model=resolved_model, seed_names=rule_final)
-    elif use_ollama:
-        print(f"[warn] Ollama not reachable at {ollama_url}; skipping LLM pass.", file=sys.stderr)
+    if use_llm:
+        from best_engine_ai_helper import server
+
+        url = server_url or _default_url()
+        served = _served(url)
+        if served is not None:
+            resolved_model = _resolve_model(served)
+            print(f"→ Refining with {resolved_model} @ {url}…", file=sys.stderr)
+            llm_final = _llm_pass(cues, url=url, model=resolved_model, seed_names=rule_final)
+        else:
+            print(
+                f"[warn] Cannot reach {server.describe(url)}; skipping LLM pass.", file=sys.stderr
+            )
 
     final = _merge(rule_final, llm_final)
 

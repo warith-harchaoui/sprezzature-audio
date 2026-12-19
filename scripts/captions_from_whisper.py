@@ -95,7 +95,7 @@ from _click import run_command, sprezzature_command  # noqa: E402
 if TYPE_CHECKING:
     import numpy
 
-# Vocabulary + language helpers, shared with the other Ollama-backed scripts.
+# Vocabulary + language helpers, shared with the other model-backed scripts.
 sys.path.insert(0, str(Path(__file__).parent))
 import _vtt  # noqa: E402
 from _lang import detect_text_language  # noqa: E402

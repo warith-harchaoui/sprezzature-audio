@@ -29,7 +29,7 @@ Quinze outils. Chacun est sa propre commande, et chacun est aussi une sous-comma
 | `sprezzature-audio-diarize` | `diarize` | Un fichier RTTM et une liste de tours `.diarization.json`, par NeMo Sortformer (un point de contrôle conçu pour 4 locuteurs au plus). |
 | `sprezzature-audio-identify` | `identify` | Un `.speakers.json` qui associe chaque locuteur diarisé à un nom, en comparant des empreintes TitaNet à un dossier de WAV de référence (`--refs`, un fichier par locuteur connu). |
 | `sprezzature-audio-pipeline` | `pipeline` | Un WebVTT, un SRT ou un texte étiqueté par locuteur, fusionné à partir d'un fichier de sous-titres et d'un `.diarization.json` déjà sur le disque (et, en option, d'un `.speakers.json`). Il ne prend aucun fichier média. |
-| `sprezzature-audio-name` | `name` | Un `speakers.json` deviné depuis la transcription elle-même : motifs de présentation et d'interpellation, plus une passe par un modèle local quand `--ollama` est donné. |
+| `sprezzature-audio-name` | `name` | Un `speakers.json` deviné depuis la transcription elle-même : motifs de présentation et d'interpellation, plus une passe par un modèle de langage quand `--llm` est donné. |
 | `sprezzature-audio-translate` | `translate` | Un `.vtt` traduit (`<stem>.<lang>.vtt`) et un extrait `<video>` à deux pistes sur la sortie standard, par un modèle local. La langue cible est `--lang`, ou détectée depuis la page qui entoure le média (`--in`, `--context`). |
 
 ### Contrôler le résultat
@@ -172,8 +172,8 @@ audio.transcribe(Path("talk.mp4"), fmt="vtt")      # Whisper, par vocal-helper
 audio.diarize(Path("talk.mp4"))                    # NeMo Sortformer
 
 rows = audio.parse_caption_cues(open("talk.vtt").read())
-translate = audio.make_ollama_translator(
-    url="http://localhost:11434", model="qwen3-vl:8b", source_lang="en", target_lang="fr"
+translate = audio.make_llm_translator(
+    url="http://localhost:8080", model="mistral-5-nano", source_lang="en", target_lang="fr"
 )
 audio.translate_cues(rows, translate_batch=translate)
 
@@ -211,10 +211,10 @@ MCP (*Model Context Protocol*) est la façon dont un hôte d'agent appelle des o
 docker compose up -d                       # l'API sur localhost:8000
 curl -s localhost:8000/health
 docker compose run --rm api sprezzature-audio-captions /work/talk.mp4
-docker compose --profile translate up -d   # ajoute un serveur Ollama pour translate et name
+docker compose --profile translate up -d   # ajoute un serveur de modèle (Ollama) pour translate et name
 ```
 
-L'image installe le paquet avec `ffmpeg` et `espeak-ng`, et sa commande par défaut est `sprezzature-audio-mcp --host 0.0.0.0 --port 8000` : un seul processus, sur un seul port, sert les routes HTTP et le point d'accès MCP sur `/mcp`. Les fichiers passent par `./work`, monté sur `/work` ; les caches de Whisper et de NeMo vont dans le volume nommé `audio-cache`, par `SPREZZATURE_CACHE_DIR`, et les poids de narration, qui ne suivent pas cette variable, dans un second, `voice-cache`, monté sur le `~/.cache` du conteneur. Les deux survivent à `docker compose down` ; `down -v` les efface. `OLLAMA_URL` pointe vers le service `ollama`. Les outils longs tournent comme des commandes dans la même image.
+L'image installe le paquet avec `ffmpeg` et `espeak-ng`. Sa commande par défaut est `sprezzature-audio-mcp --host 0.0.0.0 --port 8000` : un seul processus, sur un seul port, sert les routes HTTP et le point d'accès MCP sur `/mcp`. Les fichiers passent par `./work`, monté sur `/work`. Les caches de Whisper et de NeMo vont dans le volume nommé `audio-cache`, par `SPREZZATURE_CACHE_DIR`. Les poids de narration ne suivent pas cette variable ; ils vont dans un second volume, `voice-cache`, monté sur le `~/.cache` du conteneur. Les deux volumes survivent à `docker compose down`, tandis que `down -v` les efface. `OLLAMA_URL` pointe vers le service `ollama`, qui répond aux routes OpenAI qu'appellent les deux outils. Les outils longs tournent comme des commandes dans la même image.
 
 ## Skill d'agent
 
@@ -245,7 +245,7 @@ Sans `--install`, la commande ne fait que constater. Avec, une copie existante q
 | ASR (parole vers texte) | `large-v3-turbo` par défaut, ou tout autre jeu de poids Whisper au format GGML (le format compact qu'attend whisper.cpp) | vocal-helper / whisper.cpp |
 | Diarisation (qui a parlé quand) | `nvidia/diar_sortformer_4spk-v1` | NeMo |
 | Identification (faire correspondre une voix à un échantillon de référence) | `nvidia/speakerverification_en_titanet_large` | NeMo |
-| Traduction et devinette des noms | `qwen3-vl:8b`, par le serveur Ollama de `--url` | best-engine-ai-helper |
+| Traduction et devinette des noms | `BEST_LLM_TEXT` (`mistral-5-nano` par défaut), ou le seul modèle que tient le serveur, sur le serveur compatible OpenAI de `--url` | best-engine-ai-helper |
 | Narration | Kokoro, OpenVoice, Chatterbox, choisi à chaque lecture par le routeur | speaker-helper |
 
 Tout fichier produit avec un modèle (transcription, traduction, sous-titres avec locuteurs, narration) le dit dans ses seules métadonnées : un bloc `NOTE` WebVTT avant la première cue, une étiquette de commentaire dans le fichier audio (« généré avec l'aide de l'IA de sprezzature par deraison.ai » et son jumeau anglais) ; le SRT n'a pas d'en-tête et reste intact. Rien d'audible, rien à l'écran.
@@ -257,8 +257,10 @@ Tout fichier produit avec un modèle (transcription, traduction, sous-titres ave
 | `SPREZZATURE_WHISPER_MODEL` | Remplacer le chemin ou l'alias du modèle Whisper |
 | `SPREZZATURE_CACHE_DIR` | Racine du cache des poids Whisper, des points de contrôle NeMo et des résultats (`~/.cache/sprezzature-skill` par défaut). Les poids de narration l'ignorent : Kokoro et OpenVoice vont sous `~/.cache/sprezzature-skill`, Chatterbox sous `~/.cache/huggingface` |
 | `SPREZZATURE_NO_CACHE` | Toute valeur désactive le cache des résultats de transcription et de diarisation |
-| `OLLAMA_URL` | Valeur par défaut du `--url` de `translate` et `name`, le serveur Ollama qu'ils vérifient puis appellent (`http://localhost:11434` par défaut) |
-| `SPREZZATURE_LLM_TIMEOUT` | Délai maximal, en secondes, de chaque appel au LLM (grand modèle de langage) que best-engine-ai-helper fait pour `translate` et `name` (120 par défaut). Le moteur et le serveur ne sont pas lus dans l'environnement : ces deux outils désignent eux-mêmes Ollama sur `--url` |
+| `BEST_LLM_BASE_URL` | Valeur par défaut du `--url` de `translate` et `name`, le serveur qu'ils vérifient puis appellent. Tout serveur qui répond à `/v1/models` et `/v1/chat/completions` convient : llama.cpp, vLLM, LM Studio, Ollama, un fournisseur en ligne. `http://localhost:11434` par défaut ; l'ancien `OLLAMA_URL` reste lu |
+| `BEST_LLM_TEXT` | Modèle que demandent ces deux outils (`mistral-5-nano` par défaut). Un serveur qui ne tient qu'un modèle répond avec celui-là |
+| `BEST_LLM_API_KEY` | Jeton d'accès, pour un serveur qui en exige un ; la plupart des serveurs locaux n'en demandent pas |
+| `SPREZZATURE_LLM_TIMEOUT` | Délai maximal, en secondes, de chaque appel au LLM (grand modèle de langage) que best-engine-ai-helper fait pour `translate` et `name` (120 par défaut). Les deux outils parlent toujours le format OpenAI à `--url` ; `BEST_LLM_BACKEND` ne les concerne donc pas |
 | `SPREZZATURE_AUDIO_HOST`, `SPREZZATURE_AUDIO_PORT` | Adresse d'écoute par défaut de `sprezzature-audio-mcp` |
 
 ## Licence

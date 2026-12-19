@@ -130,8 +130,8 @@ The four `<track>` kinds:
 | `kind` | Use | Source |
 |---|---|---|
 | `captions` | Speech + sound effects | `sprezzature-audio-captions` (this tool) |
-| `subtitles` | Dialogue translation | `sprezzature-audio-translate <stem>.vtt` translates the native `.vtt` into the surrounding-text language via local `qwen3-vl:8b` and emits the second `<track>`. See "Translated second track" below. |
-| `descriptions` | Visual narration for blind users | Out of scope for an audio model: frame extraction + Qwen3-VL vision. Documented as a future helper. |
+| `subtitles` | Dialogue translation | `sprezzature-audio-translate <stem>.vtt` translates the native `.vtt` into the surrounding-text language with a text model on an OpenAI-compatible server, then emits the second `<track>`. See "Translated second track" below. |
+| `descriptions` | Visual narration for blind users | Out of scope for an audio model: frame extraction + the suite's local vision model (`mistral-5-nano`). Documented as a future helper. |
 | `chapters` | Navigation markers | Heuristic on long segment pauses; documented as a future helper. |
 
 ## Translated second track
@@ -157,15 +157,18 @@ How it stays faithful and correctly timed:
   the `--in` document body (or `--context`). It **skips** when that language is
   already the audio's language: no redundant track.
 - **Batched translation.** Cues are translated in windows of several at a time
-  (default 8) in one Ollama call, so a sentence split across cue boundaries
+  (default 8) in one model call, so a sentence split across cue boundaries
   translates as one thought. The reply is numbered; each translated line is
   re-attached to its **original cue's timestamps** 1:1. On a count mismatch the
   window is retried one cue at a time (which cannot misalign); an unrecoverable
   mismatch aborts loudly rather than shift subtitles.
-- **One model.** `qwen3-vl:8b` through best-engine-ai-helper, on the Ollama
-  server named by `--url` (default `OLLAMA_URL`), the one authorized LLM (large language model, the kind of AI model that reads and writes text),
-  not selectable. Needs the daemon running (`ollama serve`, `ollama pull qwen3-vl:8b`).
-- **Draft.** Machine translation from an 8B model: verify before shipping.
+- **Any OpenAI-compatible server.** The call goes through best-engine-ai-helper
+  to the server named by `--url` (default `BEST_LLM_BASE_URL`). That server only
+  has to answer `/v1/models` and `/v1/chat/completions`, as llama.cpp's
+  `llama-server`, vLLM, LM Studio, Ollama and the cloud providers all do. The LLM
+  (large language model, the kind of AI model that reads and writes text) is
+  `BEST_LLM_TEXT`, unless the server holds a single model, which then answers.
+- **Draft.** Machine translation from a local model: verify before shipping.
 
 It prints the ready-to-paste two-`<track>` snippet (native `captions` +
 translated `subtitles`) so you can wire both at once.

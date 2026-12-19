@@ -26,7 +26,7 @@ The sister brick doing neighbouring work is [`speaker-helper`](https://github.co
 
 ## When to choose it
 
-- You have a recording somebody needs as text and the recording cannot leave the building: a legal interview, a patient consultation, an internal all-hands. Every step runs on the machine that calls it, including the translation, which goes through a local Ollama server rather than a hosted model.
+- You have a recording somebody needs as text and the recording cannot leave the building: a legal interview, a patient consultation, an internal all-hands. Every step runs on the machine that calls it, including the translation, which goes through a local model server (llama.cpp, Ollama, vLLM) rather than a hosted model.
 - You need both directions in one dependency and one output convention. A transcript and a narration both land as audio beside a WebVTT file, written by the same module, with milliseconds truncated rather than rounded in both. That is what lets a page highlight the sentence being read without a second alignment pass.
 - You want to know whether the captions can actually be read. `sprezzature-audio-audit` reports reading speed, cue overlap, line width, duration and line count against the Netflix Timed Text Style Guide, exits 1 on any finding, and needs no model and no network. Accuracy is the only thing most of this field measures.
 - You want the speakers named, not numbered. Diarization gives you `speaker 0` and `speaker 1`; TitaNet matched against a folder of reference clips gives you Alice and Bob, and `name_from_transcript` reads the names off the conversation itself when no reference clip exists.

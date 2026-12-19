@@ -1,8 +1,8 @@
 """
 The server ``--url`` names is the server the model call reaches.
 
-``translate`` and ``name`` probe ``--url`` (default ``OLLAMA_URL``) before
-calling a model. Until 2026-11-05 the call itself went through
+``translate`` and ``name`` probe ``--url`` (default ``BEST_LLM_BASE_URL``)
+before calling a model. Until 2026-11-05 the call itself went through
 ``best_engine_ai_helper.llm.chat`` with no endpoint, so it reached whatever
 best-engine-ai-helper was configured with (``SPREZZATURE_LLM_BASE_URL``,
 default localhost) -- a probe that gated a call it never reached. In the
@@ -26,8 +26,8 @@ from typing import Any
 
 import pytest
 
-URL = "http://ollama.example:11434"
-MODEL = "qwen3-vl:8b"
+URL = "http://llm.example:8080"
+MODEL = "mistral-5-nano"
 
 
 def _stub_chat(monkeypatch: pytest.MonkeyPatch, reply: str) -> list[dict[str, Any]]:
@@ -47,8 +47,19 @@ def _stub_chat(monkeypatch: pytest.MonkeyPatch, reply: str) -> list[dict[str, An
     llm = types.ModuleType("best_engine_ai_helper.llm")
     llm.chat = chat  # type: ignore[attr-defined]
     package.llm = llm  # type: ignore[attr-defined]
+    # The descriptor the scripts build through best-engine-ai-helper's
+    # `server` module: the OpenAI wire format, the only thing they require.
+    server = types.ModuleType("best_engine_ai_helper.server")
+    server.engine = lambda *, text, vision, base_url: {  # type: ignore[attr-defined]
+        "backend": "openai",
+        "base_url": base_url,
+        "llm": {"model": text},
+        "vlm": {"model": vision},
+    }
+    package.server = server  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "best_engine_ai_helper", package)
     monkeypatch.setitem(sys.modules, "best_engine_ai_helper.llm", llm)
+    monkeypatch.setitem(sys.modules, "best_engine_ai_helper.server", server)
     return calls
 
 
@@ -58,7 +69,7 @@ def _assert_reaches(call: dict[str, Any]) -> None:
         "chat() was called without an engine descriptor, so it goes to "
         "best-engine-ai-helper's own endpoint and not to the --url just probed"
     )
-    assert engine["backend"] == "ollama"
+    assert engine["backend"] == "openai"
     assert engine["base_url"] == URL
     assert engine["llm"]["model"] == MODEL
     assert call["model"] == MODEL

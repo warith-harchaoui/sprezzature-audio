@@ -24,7 +24,8 @@ compatibility: >-
   FastAPI, fastapi-mcp); no feature extras. System: ``ffmpeg``,
   ``espeak-ng``. Weights via ``sprezzature-audio-install``,
   ``-install-diarize``, ``-install-voice``. Translation and the optional
-  naming pass need a local Ollama. No network at inference after install.
+  naming pass need a model server that speaks the OpenAI API. No network
+  at inference after install.
 metadata:
   author: Warith HARCHAOUI
   version: 1.9.1
@@ -86,9 +87,9 @@ more sub-commands that are not tools: `tools` (which tools import here) and
 | **Make**: draft captions / transcripts | `sprezzature-audio-captions` (`captions`) | WebVTT / SRT / plain-text captions via local whisper.cpp, with project-vocab biasing. |
 | **Make**: speaker diarization ("who spoke when") | `sprezzature-audio-diarize` (`diarize`) | NeMo Sortformer end-to-end diarizer → RTTM (Rich Transcription Time Marked, a text file with one line per speaking turn: who, from when, for how long) + `.diarization.json`. Up to 4 concurrent speakers with the default checkpoint. |
 | **Make**: speaker identification via **reference clips** | `sprezzature-audio-identify` (`identify`) | NeMo TitaNet speaker embeddings + cosine matching against a directory of known WAV (Waveform Audio File Format, the standard uncompressed audio file) recordings (filename stem = display name). |
-| **Make**: speaker identification via the **transcript itself** | `sprezzature-audio-name` (`name`) | Rule pass over self-introductions ("I'm Alice") and vocatives ("Hey Mary, ..."). Optional `--ollama` refinement through a local Ollama daemon. |
+| **Make**: speaker identification via the **transcript itself** | `sprezzature-audio-name` (`name`) | Rule pass over self-introductions ("I'm Alice") and vocatives ("Hey Mary, ..."). Optional `--llm` refinement through any OpenAI-compatible server (`--ollama` still works). |
 | **Make**: merge captions + diarization | `sprezzature-audio-pipeline` (`pipeline`) | Speaker-labelled VTT (WebVTT, Web Video Text Tracks: `<v Name>` cues), SRT (`Name: text` prefix), or plain text. Takes two files already on disk, no media. |
-| **Make**: translate captions → second track | `sprezzature-audio-translate` (`translate`) | Translates an existing `.vtt`/`.srt` into the **surrounding-text language** via the local model (`qwen3-vl:8b`) and prints a two-`<track>` snippet. Captions in, captions out, no audio. |
+| **Make**: translate captions → second track | `sprezzature-audio-translate` (`translate`) | Translates an existing `.vtt`/`.srt` into the **surrounding-text language** with a model on any OpenAI-compatible server and prints a two-`<track>` snippet. Captions in, captions out, no audio. |
 | **Make**: text into speech | `sprezzature-audio-narrate-kokoro` (`narrate`), `sprezzature-audio-narrate-openvoice`, `sprezzature-audio-narrate-chatterbox` | `--segments <json> --out-dir <dir>` → `narration.wav` (or `--audio-format mp3`) + `narration.vtt`, and a one-line JSON (JavaScript Object Notation, a text format in which programs store data as named fields, such as {"name": "Paris"}) report on stdout. Kokoro: 54 voices across eight languages, ONNX (Open Neural Network Exchange, a file format that lets a trained model run without the tool that trained it). OpenVoice clones from a short `--voice-sample`; Chatterbox takes emotion hints. Leave `--voice` empty and the text's language picks the voice. |
 | **Make**: hear the voices first | `sprezzature-audio-voice` (`voice`) | Lists each engine's built-in voices; `--sample` writes one demo clip per voice; `--measure` ranks them by pitch movement. |
 | **Make**: prepare the machine | `sprezzature-audio-install`, `-install-diarize`, `-install-voice` | GGML (the model file format whisper.cpp reads, one file per model) Whisper weights; a NeMo check + Sortformer and TitaNet checkpoints; a narration engine's weights plus an espeak-ng check. |
@@ -113,9 +114,9 @@ wrapper it names; `narrate` is Kokoro's front-door name, not a default.
 | `install` | Pre-downloads a GGML model (`--model`, default `large-v3-turbo`) so the captioner runs offline. Idempotent. | does not install `ffmpeg`; does not auto-update an installed model; does not pin GPU (graphics processing unit, the graphics chip that runs AI models many times faster than the main processor) / Metal acceleration. |
 | `diarize` | Speaker diarization via NeMo **Sortformer**: RTTM + a JSON turn list, cached on the extracted-audio hash. Default checkpoint `nvidia/diar_sortformer_4spk-v1` (up to 4 speakers); `--model` swaps it. CUDA (NVIDIA's platform for running computations on its graphics cards) / MPS (Metal Performance Shaders, the same thing on a Mac's Apple chip) auto-selected. | not real-time; struggles with heavy overlap; see WhisperX + pyannote for word-level attribution. |
 | `identify` | Speaker identification against reference clips with **TitaNet-Large** embeddings + cosine matching (`--threshold`, default 0.55). Writes `<stem>.speakers.json`. | needs one clean reference WAV per known speaker; cross-lingual matching needs a higher threshold; not built for open-set identification with dozens of candidates. |
-| `name` | Names from the transcript itself: self-introductions ("I'm Alice", "je m'appelle Bob") and vocatives ("Hey Mary, ...", "Thanks, Sam"). `--ollama` adds a local-model pass. | conversations without introductions or direct address give no evidence; the ids stay anonymous. |
+| `name` | Names from the transcript itself: self-introductions ("I'm Alice", "je m'appelle Bob") and vocatives ("Hey Mary, ...", "Thanks, Sam"). `--llm` adds a pass through a language model. | conversations without introductions or direct address give no evidence; the ids stay anonymous. |
 | `pipeline` | Attributes every caption cue to the diarization turn with the largest overlap. | boundaries around overlap remain approximate; one speaker per cue by construction. |
-| `translate` | Second-track translation via local Ollama (`qwen3-vl:8b`); batches cues for cross-cue context and re-attaches translations to the original timestamps 1:1; writes `<stem>.<lang>.vtt` and prints a two-`<track>` snippet. | an 8B model's **draft**: verify before shipping; needs a reachable Ollama daemon. |
+| `translate` | Second-track translation through any OpenAI-compatible server; batches cues for cross-cue context and re-attaches translations to the original timestamps 1:1; writes `<stem>.<lang>.vtt` and prints a two-`<track>` snippet. | a local model's **draft**: verify before shipping; needs a server that answers `/v1/chat/completions`. |
 | `install-diarize` | Checks that NeMo imports (`nemo_toolkit[asr]` is a base dependency; it is pip-installed only when missing, and `--no-install` skips even that) and pre-downloads Sortformer + TitaNet (`--only` for one). Idempotent. | does not install torch for a specific CUDA build or its AMD (Advanced Micro Devices, the other maker of graphics cards) counterpart; does not install `ffmpeg`. |
 | `narrate*` | Narration with a timed track through `speaker-helper`; `--lexicon` fixes how acronyms are said; `--check` exits 0 when the engine can synthesise here. | it reads a JSON list of blocks, not a Markdown or HTML page: turning a page into blocks is `sprezzature-publish`'s job. |
 
@@ -126,7 +127,7 @@ wrapper it names; `narrate` is Kokoro's front-door name, not a default.
 | "captions" / "transcribe video" / "transcribe audio" / "subtitle file" | `captions` | `sprezzature-audio-install` then `sprezzature-audio-captions <audio-or-video> [--format vtt\|srt\|text] [--lang fr] [--vocab-from DIR] [--auto-project]`. Writes `<stem>.vtt` / `.srt` / `.txt`. Always emit `<track kind="captions">` on `<video>` / `<audio>`. |
 | "diarization" / "who spoke when" / "speaker turns" / "Sortformer" | `diarize` | `sprezzature-audio-install-diarize` then `sprezzature-audio-diarize <audio-or-video> [--max-speakers N] [--device cuda\|mps\|cpu]`. Writes `<stem>.rttm` + `<stem>.diarization.json`. |
 | "identify speakers" / "match voices" / "who is who" / "TitaNet" | `identify` | `sprezzature-audio-identify <stem>.diarization.json --audio <stem>.wav --refs ./voices/`. Writes `<stem>.speakers.json`, the shape `pipeline` consumes. |
-| "name the speakers from the transcript" / "vocative naming" / "self-introduction" | `name` | `sprezzature-audio-name <stem>.speakers.vtt --out <stem>.speakers.json [--ollama]`. Without `--out` the file is `<transcript stem>.speakers.json`. |
+| "name the speakers from the transcript" / "vocative naming" / "self-introduction" | `name` | `sprezzature-audio-name <stem>.speakers.vtt --out <stem>.speakers.json [--llm]`. Without `--out` the file is `<transcript stem>.speakers.json`. |
 | "speaker VTT" / "labelled captions" / "merge captions with diarization" | `pipeline` | `sprezzature-audio-pipeline --captions <stem>.vtt --diarization <stem>.diarization.json [--speakers <stem>.speakers.json] [--format vtt\|srt\|text]`. Writes `<stem>.speakers.vtt` by default. |
 | "translate captions" / "translated subtitles" / "two-track captions" | `translate` | `sprezzature-audio-translate <stem>.vtt [--lang fr] [--in page.html] [--media clip.mp4]`. Target = `--lang`, else detected from `--in` / `--context`. |
 | "can these captions be read" / "reading speed" / "caption audit" | `audit` | `sprezzature-audio-audit <track.vtt\|.srt> [--cps N] [--format json]`. Exit 1 on any finding. |
@@ -184,8 +185,9 @@ The captioner defaults to `large-v3-turbo`. Override it with:
 
 Diarization: `nvidia/diar_sortformer_4spk-v1`. Identification:
 `nvidia/speakerverification_en_titanet_large`. Translation and the
-naming pass: `qwen3-vl:8b` through best-engine-ai-helper, on the Ollama
-server named by `--url` (default `OLLAMA_URL`). Narration: Kokoro,
+naming pass: `BEST_LLM_TEXT` through best-engine-ai-helper, on the
+OpenAI-compatible server named by `--url` (default `BEST_LLM_BASE_URL`).
+Narration: Kokoro,
 OpenVoice, Chatterbox, through speaker-helper, whose router picks the engine.
 
 ## Surfaces
@@ -223,7 +225,7 @@ Add `<track kind="descriptions">` for audio descriptions,
   cost** → hosted services (Deepgram, AssemblyAI) are noticeably
   better on noisy or accented audio.
 - You need a **human-grade** translation → `translate` drafts a second
-  subtitle track with the local `qwen3-vl:8b` model: fine as a starting
+  subtitle track with a local model: fine as a starting
   point, not a substitute for a professional subtitler on published work.
 - You need to cut, resample or clean the signal → `audio-helper`.
 
@@ -256,7 +258,7 @@ toolchain.
 | `diarize_from_nemo.py` | `sprezzature-audio-diarize` | `diarize` | Speaker diarization via NeMo Sortformer; RTTM + turn JSON. |
 | `identify_from_titanet.py` | `sprezzature-audio-identify` | `identify` | Speaker identification via TitaNet against reference clips. |
 | `caption_diarize.py` | `sprezzature-audio-pipeline` | `pipeline` | Captions + diarization (+ speakers.json) → speaker-labelled track. |
-| `name_from_transcript.py` | `sprezzature-audio-name` | `name` | Speaker names from the transcript; optional `--ollama` pass. |
+| `name_from_transcript.py` | `sprezzature-audio-name` | `name` | Speaker names from the transcript; optional `--llm` pass. |
 | `translate_captions.py` | `sprezzature-audio-translate` | `translate` | Translated second track + two-`<track>` snippet. |
 | `audit_captions.py` | `sprezzature-audio-audit` | `audit` | Caption readability audit, eight rules. |
 | `benchmark_stt.py` | `sprezzature-audio-benchmark` | `benchmark` | WER, DER, RTF (real-time factor, processing time divided by audio length: 0.5 means an hour of audio in thirty minutes). |
@@ -268,18 +270,18 @@ toolchain.
 | `install_diarize.py` | `sprezzature-audio-install-diarize` | `install-diarize` | Install NeMo and pre-download Sortformer + TitaNet. |
 | `install_narrate.py` | `sprezzature-audio-install-voice` | `install-voice` | Pre-download a narration engine's weights; check espeak-ng. |
 
-Environment: `SPREZZATURE_WHISPER_MODEL`, `SPREZZATURE_CACHE_DIR`,
-`SPREZZATURE_NO_CACHE`, `OLLAMA_URL`, `SPREZZATURE_LLM_TIMEOUT` (read
-by best-engine-ai-helper; the backend, server and model are passed
-explicitly, so its other `SPREZZATURE_LLM_*` variables do not apply), `SPREZZATURE_AUDIO_HOST` /
-`SPREZZATURE_AUDIO_PORT` (the MCP server).
+Environment: `SPREZZATURE_WHISPER_MODEL`, `SPREZZATURE_CACHE_DIR`, `SPREZZATURE_NO_CACHE`, then, read
+by best-engine-ai-helper, `BEST_LLM_BASE_URL` (the server, the older `OLLAMA_URL` still read),
+`BEST_LLM_TEXT` and `BEST_LLM_API_KEY` and `SPREZZATURE_LLM_TIMEOUT`. The two tools always speak the
+OpenAI format, so `BEST_LLM_BACKEND` does not apply. `SPREZZATURE_AUDIO_HOST` /
+`SPREZZATURE_AUDIO_PORT` set the MCP server's address.
 
 ## Companion skills
 
 | You also need… | Install |
 |---|---|
 | Static HTML a11y lint | `sprezzature-accessibility` |
-| W3C (World Wide Web Consortium, the body that writes the web's standards) alt text via local Ollama vision | `sprezzature-accessibility` |
+| W3C (World Wide Web Consortium, the body that writes the web's standards) alt text via a local vision model | `sprezzature-accessibility` |
 | WCAG (Web Content Accessibility Guidelines, the international rules a web page must follow to be usable by people with disabilities) contrast audit, CVD (colour-vision deficiency, the medical name for colour blindness: red and green that look alike, for instance) simulation, curated palette | `sprezzature-colors` |
 | Vanilla-JS + Tailwind UI (user interface, the screens, buttons and forms a person uses) generation | `sprezzature-ui` |
 | Wrap a CLI in a GUI (graphical user interface, windows, buttons and forms you click instead of typing commands) | `sprezzature-cli-gui` |

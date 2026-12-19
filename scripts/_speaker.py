@@ -302,7 +302,7 @@ def narrate(
     if lang:
         mapping["language"] = lang
     # An acronym is the whole reason this knob exists. "GMTED2010", "WebVTT",
-    # "RTTM", "OKLCH" and "Qwen3-VL" are read letter-salad by every engine
+    # "RTTM" and "OKLCH" are read letter-salad by every engine
     # that has to guess; stated once in the lexicon, they come out the same
     # way in every narration this suite produces. Kokoro splices the IPA
     # verbatim at the phonemisation step it already runs; the other engines
