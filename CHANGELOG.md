@@ -2,8 +2,13 @@
 
 ## [Unreleased]
 
+## [1.13.0] — 2026-12-19
+
 ### Changed
 
+- **Mistral 5 Nano is the suite's one local model** (`mistral-5-nano`), decided by Warith HARCHAOUI on
+  2026-12-19; `qwen3-vl:8b` is no longer named anywhere in the code. Requires
+  `best-engine-ai-helper>=1.14.0`, the first release with its `server` module.
 - **`translate` and `name` need only an OpenAI-compatible server.** They used to check Ollama's own `/api/tags` before calling its `/api/generate`, which shut out llama.cpp, vLLM or LM Studio. They now check `GET /v1/models` then call `/v1/chat/completions` through best-engine-ai-helper's `server` module. `--url` defaults to `BEST_LLM_BASE_URL`, which still falls back on `OLLAMA_URL`. The model is `BEST_LLM_TEXT`, unless the server holds a single model, which then answers the call. Ollama keeps working, since it answers the same routes.
 - `name` takes `--llm`; `--ollama` stays as its former spelling. `make_llm_translator` replaces `make_ollama_translator`, which remains as an alias.
 

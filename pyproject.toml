@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sprezzature-audio"
-version = "1.12.0"
+version = "1.13.0"
 description = "Speech-to-text, speaker diarization, speaker identification, multilingual caption translation, and narration. Local-first: Whisper, NeMo Sortformer, TitaNet, Kokoro, local LLM."
 readme = "README.md"
 # `<3.14` since 2026-11-01, and it is the one real cost of putting everything
@@ -138,7 +138,7 @@ dependencies = [
     # beside the `os-helper>=4` above. 1.11.0 is the first that both accepts
     # `engine=` and allows `os-helper<5`. 0.4.0 resolved only because it named
     # `os-helper>=1.5.0` uncapped, and it had no `engine=`.
-    "best-engine-ai-helper>=1.11.0,<2",
+    "best-engine-ai-helper>=1.14.0,<2",
 
     # ------------------------------------------------- les surfaces HTTP et MCP
     # From `[api]` and `[mcp]`. `pydantic` is named because
