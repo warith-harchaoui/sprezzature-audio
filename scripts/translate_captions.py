@@ -78,7 +78,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _vtt  # noqa: E402
 import click  # noqa: E402
-from _click import run_command, sprezzature_command  # noqa: E402
+from _click import sprezzature_command  # noqa: E402
 from _lang import detect_text_language, extract_body_text, language_name  # noqa: E402
 from _llm import default_url as _default_url  # noqa: E402
 from _llm import resolve_model as _resolve_model  # noqa: E402
@@ -567,7 +567,7 @@ def _cli(
     out_path: Path = out or Path(str(captions.with_suffix("")) + f".{resolved_target}.vtt")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(vtt_note(render_vtt(translated_cues)) + "\n", encoding="utf-8")
-    click.echo(f"→ Wrote {out_path}")
+    click.echo(f"→ Wrote {out_path}", err=True)
 
     # Print the two-track snippet so the user can paste both tracks at once.
     media_name: str = media or (captions.stem + ".mp4")
@@ -590,7 +590,9 @@ def _cli(
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point. Writes ``<stem>.<lang>.vtt`` next to the input."""
-    return run_command(_cli, argv)
+    from sprezzature_audio._contract import run as run_contract
+
+    return run_contract(_cli, argv)
 
 
 if __name__ == "__main__":

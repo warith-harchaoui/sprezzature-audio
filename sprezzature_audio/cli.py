@@ -27,6 +27,7 @@ import sys
 
 import click
 
+from sprezzature_audio import _envelope
 from sprezzature_audio._skill import skill_command
 from sprezzature_audio._tools import TOOLS, missing_extra_message
 
@@ -47,7 +48,16 @@ and which fail to import. A tool's own flags: `sprezzature-audio TOOL --help`.
 """
 
 
+class _Group(_envelope.Group):
+    """The front door: one JSON envelope, one error line (see _envelope)."""
+
+    # audit answers readable (0) or faults found (1); an audit that could not
+    # run exits 2, as grep does.
+    exit_codes_on_failure = {"audit": 2}
+
+
 @click.group(
+    cls=_Group,
     context_settings={"help_option_names": ["-h", "--help"]},
     epilog=_EPILOG,
     help=(

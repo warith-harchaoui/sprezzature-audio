@@ -54,7 +54,7 @@ from pathlib import Path as _PathHelper
 
 sys.path.insert(0, str(_PathHelper(__file__).resolve().parent))
 import click  # noqa: E402
-from _click import run_command, sprezzature_command  # noqa: E402
+from _click import sprezzature_command  # noqa: E402
 
 #: Where NeMo caches downloaded checkpoints; the diarize scripts export
 #: the same env var so the two agree on the location.
@@ -103,12 +103,15 @@ def ensure_nemo() -> None:
         On any pip failure or if the post-install probe cannot find NeMo.
     """
     if _is_installed("nemo"):
-        print("→ nemo_toolkit already installed.")
+        print("→ nemo_toolkit already installed.", file=sys.stderr)
         return
 
-    print("→ Installing nemo_toolkit[asr] via pip (this can take several minutes)…")
+    print(
+        "→ Installing nemo_toolkit[asr] via pip (this can take several minutes)…", file=sys.stderr
+    )
     proc = subprocess.run(
         [sys.executable, "-m", "pip", "install", "--upgrade", "nemo_toolkit[asr]"],
+        stdout=2,  # pip's progress is progress: stderr (lot 7)
     )
     if proc.returncode != 0:
         sys.exit(
@@ -146,7 +149,7 @@ def prefetch_models(models: list[str]) -> None:
     os.environ.setdefault("NEMO_CACHE_DIR", str(NEMO_DIR))
 
     for tag in models:
-        print(f"→ Pre-downloading {tag} into {NEMO_DIR}…")
+        print(f"→ Pre-downloading {tag} into {NEMO_DIR}…", file=sys.stderr)
         try:
             if tag == SORTFORMER_MODEL:
                 from nemo.collections.asr.models import SortformerEncLabelModel  # type: ignore
@@ -161,7 +164,7 @@ def prefetch_models(models: list[str]) -> None:
         except Exception as exc:  # noqa: BLE001
             sys.exit(f"Download failed for {tag}: {exc}")
 
-    print(f"→ Cache populated at {NEMO_DIR}.")
+    print(f"→ Cache populated at {NEMO_DIR}.", file=sys.stderr)
 
 
 @sprezzature_command(
@@ -193,16 +196,21 @@ def _cli(no_install: bool, no_download: bool, only: str | None) -> int:
             models.append(TITANET_MODEL)
         prefetch_models(models)
 
-    print()
-    print("→ Ready. Try:")
-    print("    sprezzature-audio-diarize path/to/interview.mp4")
-    print("    sprezzature-audio-identify <diar.json> --audio <audio> --refs ./voices/")
+    print(file=sys.stderr)
+    print("→ Ready. Try:", file=sys.stderr)
+    print("    sprezzature-audio-diarize path/to/interview.mp4", file=sys.stderr)
+    print(
+        "    sprezzature-audio-identify <diar.json> --audio <audio> --refs ./voices/",
+        file=sys.stderr,
+    )
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     """Run pip-install + checkpoint-prefetch. Returns 0 on success."""
-    return run_command(_cli, argv)
+    from sprezzature_audio._contract import run as run_contract
+
+    return run_contract(_cli, argv)
 
 
 if __name__ == "__main__":

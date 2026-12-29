@@ -66,7 +66,7 @@ sys.path.insert(0, str(_PathHelper(__file__).resolve().parent))
 from pathlib import Path
 
 import click  # noqa: E402
-from _click import run_command, sprezzature_command  # noqa: E402
+from _click import sprezzature_command  # noqa: E402
 
 #: Where the GGML weights are cached. Override the parent dir via
 #: ``SPREZZATURE_CACHE_DIR``; the trailing ``whisper`` subfolder is fixed so
@@ -150,12 +150,13 @@ def ensure_captions_engine() -> None:
         non-zero, or the post-install check still cannot find the package.
     """
     if _is_installed(CAPTIONS_ENGINE_IMPORT):
-        print("→ vocal-helper already installed.")
+        print("→ vocal-helper already installed.", file=sys.stderr)
         return
 
-    print("→ Installing vocal-helper (whisper.cpp over-layer) via pip…")
+    print("→ Installing vocal-helper (whisper.cpp over-layer) via pip…", file=sys.stderr)
     proc = subprocess.run(
         [sys.executable, "-m", "pip", "install", "--upgrade", CAPTIONS_ENGINE_SPEC],
+        stdout=2,  # pip's progress is progress: stderr (lot 7)
     )
     if proc.returncode != 0:
         sys.exit(
@@ -206,7 +207,7 @@ def download_model(name: str) -> Path:
     # (model_name, download_dir) and returns the absolute path to the file.
     from pywhispercpp.utils import download_model as _download_model
 
-    print(f"→ Pre-downloading model `{name}` into {WHISPER_DIR}…")
+    print(f"→ Pre-downloading model `{name}` into {WHISPER_DIR}…", file=sys.stderr)
     try:
         path: str = _download_model(name, str(WHISPER_DIR))
     except Exception as e:
@@ -214,7 +215,7 @@ def download_model(name: str) -> Path:
 
     file_path = Path(path)
     size_mb: int = file_path.stat().st_size // (1024 * 1024)
-    print(f"→ Wrote {file_path} ({size_mb} MB).")
+    print(f"→ Wrote {file_path} ({size_mb} MB).", file=sys.stderr)
     return file_path
 
 
@@ -237,15 +238,17 @@ def _cli(model: str) -> int:
     """Click command body: install the engine, then prefetch ``model``."""
     ensure_captions_engine()
     download_model(model)
-    print()
-    print("→ Ready. Test with:")
-    print("    sprezzature-audio-captions path/to/audio-or-video")
+    print(file=sys.stderr)
+    print("→ Ready. Test with:", file=sys.stderr)
+    print("    sprezzature-audio-captions path/to/audio-or-video", file=sys.stderr)
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     """Run the pip-install + model-prefetch pipeline."""
-    return run_command(_cli, argv)
+    from sprezzature_audio._contract import run as run_contract
+
+    return run_contract(_cli, argv)
 
 
 if __name__ == "__main__":

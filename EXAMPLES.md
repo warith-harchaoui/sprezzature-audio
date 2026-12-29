@@ -42,8 +42,9 @@ sprezzature-audio-captions ./project/media/talk.mp4 --auto-project
 sprezzature-audio-diarize roundtable.wav
 # Writes: roundtable.rttm, roundtable.diarization.json
 
-sprezzature-audio-diarize call.wav --max-speakers 2 --format json
-# Writes: call.diarization.json
+sprezzature-audio-diarize call.wav --max-speakers 2 --format rttm --json
+# Writes: call.rttm. Prints the turns on stdout in one envelope:
+# {"ok": true, "data": {"turns": [...], "speakers": [...], "written": [...]}, "error": null}
 ```
 
 ## Full pipeline: captions and speaker attribution
@@ -109,10 +110,12 @@ sprezzature-audio-translate interview.vtt --lang de --media interview.mp4
 
 ```sh
 sprezzature-audio-audit talk.vtt
-# Prints one line per finding; exit code 1 if there is any, 0 otherwise
+# Prints one line per finding; exit code 1 if there is any, 0 otherwise,
+# 2 when the track cannot be read
 
-sprezzature-audio-audit talk.srt --cps 20 --format json
-# The same, with a 20 characters-per-second ceiling, as JSON
+sprezzature-audio-audit talk.srt --cps 20 --json
+# The same, with a 20 characters-per-second ceiling, as one envelope
+# {"ok": true, "data": {"cues": ..., "findings_total": ..., "findings": [...]}, "error": null}
 ```
 
 ## Measure a run

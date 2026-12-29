@@ -42,7 +42,7 @@ Usage
 ::
 
     sprezzature-audio-audit talk.vtt
-    sprezzature-audio-audit talk.srt --cps 20 --format json
+    sprezzature-audio-audit talk.srt --cps 20 --json
 
 Exits 1 when any finding is reported, so it gates a build the way the lint
 half of every sibling brick does.
@@ -54,7 +54,6 @@ Author
 
 from __future__ import annotations
 
-import json
 import re
 import sys
 from dataclasses import dataclass
@@ -63,7 +62,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import click  # noqa: E402
-from _click import run_command, sprezzature_command  # noqa: E402
+from _click import FormatChoice, sprezzature_command  # noqa: E402
 from _vtt import Cue, parse, plain  # noqa: E402
 
 #: Netflix Timed Text Style Guide, adult content. Named rather than inlined
@@ -244,7 +243,7 @@ def audit(
         "Examples:\n"
         "  sprezzature-audio-audit talk.vtt\n"
         "  sprezzature-audio-audit talk.srt --cps 20\n"
-        "  sprezzature-audio-audit talk.vtt --format json\n"
+        "  sprezzature-audio-audit talk.vtt --json\n"
         "\n"
         "Defaults follow the Netflix Timed Text Style Guide for adult "
         "content (17 cps, 5/6 s minimum, 7 s maximum, 42 characters per "
@@ -290,12 +289,19 @@ def audit(
     metavar="N",
     help=f"Lines per cue (default: {DEFAULT_MAX_LINES}).",
 )
+# JSON is --json since lot 7 (2026-12-28); --format names it when asked.
 @click.option(
     "--format",
     "fmt",
-    type=click.Choice(["text", "json"]),
+    type=FormatChoice(["text"]),
     default="text",
-    help="Output shape (default: text).",
+    help="Output shape of the report (default: text). JSON is --json.",
+)
+@click.option(
+    "--json",
+    "as_json",
+    is_flag=True,
+    help="Print one JSON envelope {ok, data, error} instead of the text report.",
 )
 def _cli(
     track: Path,
@@ -305,18 +311,20 @@ def _cli(
     line_chars: int,
     max_lines: int,
     fmt: str,
+    as_json: bool,
 ) -> int:
     """Click command body: audit one track and return the exit code."""
+    # Raised, not printed: the contract turns them into one error line, a
+    # failed envelope under --json, and exit 2, the code of a check that
+    # could not run.
     if not track.is_file():
-        sys.stderr.write(f"{track}: no such file\n")
-        return 2
+        raise FileNotFoundError(f"{track}: no such file")
 
     # The file's own order, not a sorted copy: out-of-order cues are a
     # defect this audit reports, and sorting first would hide it.
     cues = parse(track.read_text(encoding="utf-8", errors="replace"), ordered=False)
     if not cues:
-        sys.stderr.write(f"{track}: no cues found — is this a WebVTT or SubRip file?\n")
-        return 2
+        raise ValueError(f"{track}: no cues found — is this a WebVTT or SubRip file?")
 
     findings = audit(
         cues,
@@ -327,8 +335,10 @@ def _cli(
         max_lines=max_lines,
     )
 
-    if fmt == "json":
-        json.dump(
+    if as_json:
+        from sprezzature_audio._envelope import emit
+
+        emit(
             {
                 "cues": len(cues),
                 "findings_total": len(findings),
@@ -341,12 +351,8 @@ def _cli(
                     }
                     for f in findings
                 ],
-            },
-            sys.stdout,
-            indent=2,
-            ensure_ascii=False,
+            }
         )
-        sys.stdout.write("\n")
     else:
         for finding in findings:
             print(finding)
@@ -359,8 +365,10 @@ def _cli(
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Audit one caption file. Returns the process exit code."""
-    return run_command(_cli, argv)
+    """Audit one caption file: 0 readable, 1 faults found, 2 could not run."""
+    from sprezzature_audio._contract import run
+
+    return run(_cli, argv, exit_code_on_failure=2)
 
 
 if __name__ == "__main__":

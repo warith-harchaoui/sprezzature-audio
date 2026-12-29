@@ -71,7 +71,6 @@ Author
 
 from __future__ import annotations
 
-import json
 import math
 import re
 import shlex
@@ -86,7 +85,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import click  # noqa: E402
-from _click import run_command, sprezzature_command  # noqa: E402
+from _click import sprezzature_command  # noqa: E402
 from _device import describe as describe_device  # noqa: E402
 from _device import report as device_report  # noqa: E402
 from _vtt import plain  # noqa: E402
@@ -695,7 +694,12 @@ def format_report(results: dict[str, Any]) -> str:
     help="The audio or video the timed command processes; its duration is measured.",
 )
 @click.option("--audio-seconds", type=float, help="Audio duration, stated by hand.")
-@click.option("--json", "as_json", is_flag=True, help="Emit JSON instead of the console report.")
+@click.option(
+    "--json",
+    "as_json",
+    is_flag=True,
+    help="Print one JSON envelope {ok, data, error} instead of the console report.",
+)
 def _cli(
     reference: Path | None,
     hypothesis: Path | None,
@@ -742,8 +746,9 @@ def _cli(
                 collar=not no_collar,
             )
     except ValueError as exc:
-        click.echo(f"sprezzature-audio-benchmark: {exc}", err=True)
-        return 2
+        # An input the scorer cannot read: one line, exit 2, as before lot 7,
+        # with a failed envelope under --json.
+        raise _BadInput(str(exc)) from exc
     if timed:
         # --audio wins when both are given: a measured duration beats a
         # remembered one, and saying which of the two produced the number is
@@ -756,15 +761,26 @@ def _cli(
         results["speed"]["audio_s_source"] = "measured" if measured else "stated"
 
     if as_json:
-        print(json.dumps(results, indent=2, ensure_ascii=False))
+        from sprezzature_audio._envelope import emit
+
+        emit(results)
     else:
         print(format_report(results))
     return 0
 
 
+
+class _BadInput(click.ClickException):
+    """A reference or hypothesis the scorer cannot read: exit 2, as before lot 7."""
+
+    exit_code = 2
+
+
 def main(argv: list[str] | None = None) -> int:
     """Command-line entry point."""
-    return run_command(_cli, argv)
+    from sprezzature_audio._contract import run
+
+    return run(_cli, argv)
 
 
 if __name__ == "__main__":

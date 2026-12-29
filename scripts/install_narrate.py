@@ -76,7 +76,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import click  # noqa: E402
-from _click import run_command, sprezzature_command  # noqa: E402
+from _click import sprezzature_command  # noqa: E402
 
 # ── Module-level configuration ──────────────────────────────────────────────
 
@@ -145,8 +145,8 @@ def _download(url: str, dest: Path) -> None:
         ) from exc
 
     dest.parent.mkdir(parents=True, exist_ok=True)
-    print(f"→ downloading {url}")
-    print(f"  into {dest}")
+    print(f"→ downloading {url}", file=sys.stderr)
+    print(f"  into {dest}", file=sys.stderr)
     # progress=True draws a tqdm bar on a terminal and suppresses itself off
     # one, which is the other thing the old loop got wrong: its `\r`
     # percentage line wrote one record per megabyte into a CI log.
@@ -201,15 +201,15 @@ def install_openvoice() -> int:
     if not zip_path.is_file():
         _download(OPENVOICE_CHECKPOINT_URL, zip_path)
     else:
-        print(f"→ checkpoint archive already present: {zip_path}")
+        print(f"→ checkpoint archive already present: {zip_path}", file=sys.stderr)
 
     extract_dir: Path = target_dir / "checkpoints"
     if not extract_dir.is_dir():
-        print(f"→ extracting into {extract_dir}")
+        print(f"→ extracting into {extract_dir}", file=sys.stderr)
         with zipfile.ZipFile(zip_path, "r") as zf:
             zf.extractall(extract_dir)
     else:
-        print(f"→ checkpoints already extracted: {extract_dir}")
+        print(f"→ checkpoints already extracted: {extract_dir}", file=sys.stderr)
 
     # The exact directory layout of the OpenVoice v2 zip is documented
     # in the upstream README; we point the wrapper config at the
@@ -229,7 +229,7 @@ def install_openvoice() -> int:
         json.dumps(config, indent=2) + "\n",
         encoding="utf-8",
     )
-    print(f"✓ openvoice ready (config: {target_dir / 'config.json'})")
+    print(f"✓ openvoice ready (config: {target_dir / 'config.json'})", file=sys.stderr)
     return 0
 
 
@@ -262,14 +262,14 @@ def install_chatterbox() -> int:
 
     target_dir: Path = CACHE_ROOT / "chatterbox" / "voices"
     target_dir.mkdir(parents=True, exist_ok=True)
-    print(f"→ voices library: {target_dir}")
-    print("  drop custom WAVs here to use them as --voice <filename-no-ext>")
+    print(f"→ voices library: {target_dir}", file=sys.stderr)
+    print("  drop custom WAVs here to use them as --voice <filename-no-ext>", file=sys.stderr)
 
     # Trigger the lazy download. ``from_pretrained`` populates
     # ~/.cache/huggingface and prints HF's own progress.
-    print("→ pulling ChatterboxTTS weights (first time only, ~1 GB)")
+    print("→ pulling ChatterboxTTS weights (first time only, ~1 GB)", file=sys.stderr)
     mod.ChatterboxTTS.from_pretrained(device="cpu")
-    print("✓ chatterbox ready")
+    print("✓ chatterbox ready", file=sys.stderr)
     return 0
 
 
@@ -325,12 +325,13 @@ def install_kokoro() -> int:
     for filename, expected_bytes in KOKORO_FILES:
         dest = target_dir / filename
         if dest.is_file() and dest.stat().st_size == expected_bytes:
-            print(f"✓ {filename} already here")
+            print(f"✓ {filename} already here", file=sys.stderr)
             continue
         if dest.is_file():
             print(
                 f"→ {filename} is {dest.stat().st_size} bytes, expected "
-                f"{expected_bytes} — downloading again"
+                f"{expected_bytes} — downloading again",
+                file=sys.stderr,
             )
         _download(f"{KOKORO_RELEASE}/{filename}", dest)
         if dest.stat().st_size != expected_bytes:
@@ -357,7 +358,7 @@ def install_kokoro() -> int:
         )
         return 1
 
-    print("✓ kokoro ready")
+    print("✓ kokoro ready", file=sys.stderr)
     return 0
 
 
@@ -416,7 +417,9 @@ def _cli(engine: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint."""
-    return run_command(_cli, argv)
+    from sprezzature_audio._contract import run as run_contract
+
+    return run_contract(_cli, argv)
 
 
 if __name__ == "__main__":

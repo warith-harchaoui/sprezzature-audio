@@ -107,7 +107,7 @@ from typing import Any
 
 sys.path.insert(0, str(_PathHelper(__file__).resolve().parent))
 import click
-from _click import run_command, sprezzature_command  # noqa: E402
+from _click import FormatChoice, sprezzature_command  # noqa: E402
 from _wallet import memoized  # noqa: E402
 
 # ── Module-level configuration ──────────────────────────────────────────────
@@ -521,13 +521,21 @@ def turns_to_json(turns: list[dict[str, Any]]) -> str:
     help="Cap on predicted speakers (0 = data-driven).",
 )
 @click.option("--device", default="", help="Torch device: cuda / mps / cpu. Auto by default.")
+# --format json (write the JSON sibling alone) is --json since lot 7
+# (2026-12-28): the turns go to stdout in the envelope.
 @click.option(
     "--format",
     "fmt",
-    type=click.Choice(["both", "rttm", "json"]),
+    type=FormatChoice(["both", "rttm"]),
     default="both",
     show_default=True,
-    help="What to write next to the source.",
+    help="What to write next to the source: RTTM and the JSON turn list, or RTTM alone.",
+)
+@click.option(
+    "--json",
+    "as_json",
+    is_flag=True,
+    help="Also print the turns as one JSON envelope {ok, data, error} on stdout.",
 )
 @click.option(
     "--out",
@@ -548,6 +556,7 @@ def _cli(
     max_speakers: int,
     device: str,
     fmt: str,
+    as_json: bool,
     out: Path | None,
     no_cache: bool,
 ) -> int:
@@ -557,31 +566,41 @@ def _cli(
         NO_CACHE = True
 
     if not source.is_file():
-        click.echo(f"No such file: {source}", err=True)
-        return 1
+        raise FileNotFoundError(f"No such file: {source}")
 
     turns = diarize(source, model=model, max_speakers=max_speakers, device=device)
 
     stem: Path = out if out is not None else source.with_suffix("")
     stem.parent.mkdir(parents=True, exist_ok=True)
 
+    written: list[str] = []
     if fmt in ("both", "rttm"):
         rttm_path = stem.with_suffix(".rttm")
         rttm_path.write_text(turns_to_rttm(turns, file_id=source.stem), encoding="utf-8")
-        click.echo(f"→ Wrote {rttm_path}")
-    if fmt in ("both", "json"):
+        click.echo(f"→ Wrote {rttm_path}", err=True)
+        written.append(str(rttm_path))
+    if fmt == "both":
         json_path = Path(str(stem) + ".diarization.json")
         json_path.write_text(turns_to_json(turns), encoding="utf-8")
-        click.echo(f"→ Wrote {json_path}")
+        click.echo(f"→ Wrote {json_path}", err=True)
+        written.append(str(json_path))
 
     speakers = sorted({t["speaker"] for t in turns})
-    click.echo(f"→ {len(turns)} turn(s), {len(speakers)} speaker(s): {', '.join(speakers)}")
+    click.echo(
+        f"→ {len(turns)} turn(s), {len(speakers)} speaker(s): {', '.join(speakers)}", err=True
+    )
+    if as_json:
+        from sprezzature_audio._envelope import emit
+
+        emit({"turns": turns, "speakers": speakers, "written": written})
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point. Writes RTTM + JSON siblings by default."""
-    return run_command(_cli, argv)
+    from sprezzature_audio._contract import run
+
+    return run(_cli, argv)
 
 
 if __name__ == "__main__":

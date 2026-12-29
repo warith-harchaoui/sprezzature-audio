@@ -52,7 +52,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import click  # noqa: E402
-from _click import run_command, sprezzature_command  # noqa: E402
+from _click import sprezzature_command  # noqa: E402
 
 # ── Module-level configuration ──────────────────────────────────────────────
 
@@ -384,7 +384,10 @@ def _cli(engine: str, sample: bool, text: str, out_dir: Path, measure: bool) -> 
         if not sample:
             continue
         if not installed:
-            print(f"  → samples skipped: sprezzature-audio-install-voice --engine {name}")
+            print(
+                f"  → samples skipped: sprezzature-audio-install-voice --engine {name}",
+                file=sys.stderr,
+            )
             continue
         measured: list[tuple[float, str, Path]] = []
         for voice in BUILTIN_VOICES[name]:
@@ -421,14 +424,17 @@ def _cli(engine: str, sample: bool, text: str, out_dir: Path, measure: bool) -> 
         "--voice <voice> --segments segments.json --out-dir out\n"
         "Or clone your own voice with:\n"
         "  sprezzature-audio-narrate-<engine> "
-        "--voice-sample your-voice.wav --segments segments.json --out-dir out"
+        "--voice-sample your-voice.wav --segments segments.json --out-dir out",
+        file=sys.stderr,
     )
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint."""
-    return run_command(_cli, argv)
+    from sprezzature_audio._contract import run as run_contract
+
+    return run_contract(_cli, argv)
 
 
 if __name__ == "__main__":

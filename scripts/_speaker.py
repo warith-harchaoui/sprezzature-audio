@@ -42,7 +42,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import click  # noqa: E402
-from _click import run_command, sprezzature_command  # noqa: E402
+from _click import sprezzature_command  # noqa: E402
 from _provenance import tag_audio, vtt_note  # noqa: E402
 
 #: What each engine is called on both sides. The names happen to match today;
@@ -463,4 +463,6 @@ def _take_selector(select: int) -> Any:
 
 def main(engine: str, argv: list[str] | None = None) -> int:
     """Run one engine's wrapper; the three console scripts are one line each."""
-    return run_command(build_command(engine), argv)
+    from sprezzature_audio._contract import run as run_contract
+
+    return run_contract(build_command(engine), argv)

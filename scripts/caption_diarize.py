@@ -67,7 +67,7 @@ from typing import Any
 sys.path.insert(0, str(_PathHelper(__file__).resolve().parent))
 import _vtt  # noqa: E402
 import click
-from _click import run_command, sprezzature_command  # noqa: E402
+from _click import sprezzature_command  # noqa: E402
 from _provenance import vtt_note  # noqa: E402
 
 #: Format of the ``<v ...>`` cue in WebVTT. WebVTT parsers strip the
@@ -394,15 +394,17 @@ def _cli(
     out_path.parent.mkdir(parents=True, exist_ok=True)
     # SubRip and text have no header to carry the mention; only WebVTT does.
     out_path.write_text(vtt_note(payload) if fmt == "vtt" else payload, encoding="utf-8")
-    click.echo(f"→ Wrote {out_path}")
+    click.echo(f"→ Wrote {out_path}", err=True)
     speakers = sorted({c["speaker"] for c in attributed})
-    click.echo(f"→ {len(attributed)} cue(s), {len(speakers)} speaker(s): {', '.join(speakers)}")
+    click.echo(f"→ {len(attributed)} cue(s), {len(speakers)} speaker(s): {', '.join(speakers)}", err=True)
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point. Writes ``<stem>.speakers.<ext>`` by default."""
-    return run_command(_cli, argv)
+    from sprezzature_audio._contract import run as run_contract
+
+    return run_contract(_cli, argv)
 
 
 if __name__ == "__main__":

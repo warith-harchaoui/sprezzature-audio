@@ -102,7 +102,7 @@ if TYPE_CHECKING:
 
 sys.path.insert(0, str(_PathHelper(__file__).resolve().parent))
 import click
-from _click import run_command, sprezzature_command  # noqa: E402
+from _click import sprezzature_command  # noqa: E402
 from diarize_from_nemo import extract_audio, pick_device  # noqa: E402
 
 #: Where install_diarize.py caches NeMo checkpoints.
@@ -435,16 +435,18 @@ def _cli(
         )
     )
     out_path.write_text(json.dumps(labels, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    click.echo(f"→ Wrote {out_path}")
+    click.echo(f"→ Wrote {out_path}", err=True)
     for spk, name in labels.items():
         marker = "✓" if name != spk else "•"
-        click.echo(f"  {marker} {spk} → {name}")
+        click.echo(f"  {marker} {spk} → {name}", err=True)
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point. Writes ``<stem>.speakers.json`` next to the input."""
-    return run_command(_cli, argv)
+    from sprezzature_audio._contract import run as run_contract
+
+    return run_contract(_cli, argv)
 
 
 if __name__ == "__main__":

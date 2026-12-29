@@ -90,7 +90,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import click
-from _click import run_command, sprezzature_command  # noqa: E402
+from _click import sprezzature_command  # noqa: E402
 
 if TYPE_CHECKING:
     import numpy
@@ -860,13 +860,15 @@ def _cli(
     # The transcript is a model's reading of the recording; WebVTT has a NOTE
     # block for saying so, SubRip and plain text have no place for it.
     out_path.write_text(vtt_note(text) if fmt == "vtt" else text, encoding="utf-8")
-    click.echo(f"→ Wrote {out_path}")
+    click.echo(f"→ Wrote {out_path}", err=True)
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point. Writes the output to a sibling file by default."""
-    return run_command(_cli, argv)
+    from sprezzature_audio._contract import run as run_contract
+
+    return run_contract(_cli, argv)
 
 
 if __name__ == "__main__":

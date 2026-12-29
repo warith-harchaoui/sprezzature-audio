@@ -2,6 +2,50 @@
 
 ## [Unreleased]
 
+## [1.14.0] — 2026-12-29
+
+### Changed (breaking)
+
+The command-line contract of the suite (lot 7, decided on 2026-12-28) now
+holds for every command here. stdout carries the result alone. JSON is one
+envelope, `{"ok": true, "data": <result>, "error": null}`, asked for with
+`--json`.
+
+- `sprezzature-audio-audit --format json` → `--json`. The report moves into
+  `data`, so `.findings_total` becomes `.data.findings_total`. `ok` stays
+  `true` when the audit finds faults; the exit code still says 1.
+  `--format json` now fails with a message that names `--json`.
+- `sprezzature-audio-audit` on a missing or empty track: one
+  `Error: <type>: <message>` line on stderr, exit 2 as before, with a failed
+  envelope on stdout under `--json`.
+- `sprezzature-audio-diarize --format json`, which wrote the JSON turn list
+  alone, is gone. `--format` keeps `both` and `rttm`. `--json` prints the turns
+  on stdout in the envelope, `data` holding `turns`, `speakers` and `written`.
+  A missing source is one `Error:` line, exit 1.
+- `sprezzature-audio-benchmark --json` prints the envelope; the scores sit in
+  `data`.
+- Progress goes to stderr. The `→ Wrote …` and `→ N cue(s)…` lines move
+  there in `captions`, `diarize`, `identify`, `pipeline`, `name` and
+  `translate`. The speaker summaries of `identify` and `name` go there too. The three
+  `install` commands write all their lines there, pip's output included. The
+  closing hint of `voice` follows them. stdout keeps the voice list, the
+  two-track snippet of `translate` and the reports.
+- A failure from outside the code (a file, the network, the input) prints one
+  `Error:` line and exits 1 in all these commands. Ctrl-C exits 130. Any other
+  exception keeps its traceback, since it is a bug.
+- `sprezzature-audio-skill` without `--install` writes its hint to stderr.
+
+The one-line JSON report of `sprezzature-audio-narrate-*` keeps its shape:
+`sprezzature-publish` reads it from the last line of stdout.
+
+### Added
+
+- `sprezzature_audio/_envelope.py`, the envelope module shared by the suite,
+  copied byte for byte. `sprezzature_audio/_contract.py` runs a command that is
+  not a group under the same rules. `FormatChoice` in `scripts/_click.py`, the
+  canonical copy of the suite, refuses `--format json`.
+  `tests/test_cli_contract.py` guards the contract.
+
 ## [1.13.0] — 2026-12-19
 
 ### Fixed

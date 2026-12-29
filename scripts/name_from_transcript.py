@@ -106,7 +106,7 @@ from typing import Any
 
 sys.path.insert(0, str(_PathHelper(__file__).resolve().parent))
 import click
-from _click import run_command, sprezzature_command  # noqa: E402
+from _click import sprezzature_command  # noqa: E402
 from _llm import default_url as _default_url  # noqa: E402
 from _llm import resolve_model as _resolve_model  # noqa: E402
 from _llm import served as _served  # noqa: E402
@@ -624,10 +624,10 @@ def _cli(
     out_path = out or Path(str(transcript.with_suffix("")) + ".speakers.json")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(final, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    click.echo(f"→ Wrote {out_path}")
+    click.echo(f"→ Wrote {out_path}", err=True)
     for spk, name in sorted(final.items()):
         marker = "✓" if name != spk else "•"
-        click.echo(f"  {marker} {spk} → {name}")
+        click.echo(f"  {marker} {spk} → {name}", err=True)
     return 0
 
 
@@ -689,7 +689,9 @@ def _repopulate_speaker_ids(cues: list[dict[str, Any]], raw_text: str) -> list[d
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point. Writes ``<stem>.speakers.json`` next to the input."""
-    return run_command(_cli, argv)
+    from sprezzature_audio._contract import run as run_contract
+
+    return run_contract(_cli, argv)
 
 
 if __name__ == "__main__":
