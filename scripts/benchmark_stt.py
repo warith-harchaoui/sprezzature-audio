@@ -761,7 +761,7 @@ def _cli(
         results["speed"]["audio_s_source"] = "measured" if measured else "stated"
 
     if as_json:
-        from sprezzature_audio._envelope import emit
+        from os_helper.envelope import emit
 
         emit(results)
     else:

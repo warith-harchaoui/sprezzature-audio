@@ -590,7 +590,7 @@ def _cli(
         f"→ {len(turns)} turn(s), {len(speakers)} speaker(s): {', '.join(speakers)}", err=True
     )
     if as_json:
-        from sprezzature_audio._envelope import emit
+        from os_helper.envelope import emit
 
         emit({"turns": turns, "speakers": speakers, "written": written})
     return 0

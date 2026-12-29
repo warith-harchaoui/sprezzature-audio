@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -27,8 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import audit_captions  # noqa: E402
 import diarize_from_nemo  # noqa: E402
 import pick_voice  # noqa: E402
+from os_helper import envelope as _envelope  # noqa: E402
 
-from sprezzature_audio import _envelope  # noqa: E402
 from sprezzature_audio.cli import main as front_door  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
@@ -125,3 +126,19 @@ def test_no_command_offers_json_as_a_format_choice() -> None:
             if param.name == "fmt" and isinstance(param.type, click.Choice):
                 assert "json" not in param.type.choices
     assert offending == []
+
+
+def test_the_envelope_comes_from_os_helper_and_stays_light() -> None:
+    """No copy of the envelope is left, and the CLI imports pull neither requests nor yaml."""
+    assert not (REPO / "sprezzature_audio" / "_envelope.py").exists()
+    probe = (
+        "import sys\n"
+        "import sprezzature_audio.cli, sprezzature_audio._contract\n"
+        "heavy = sorted(m for m in sys.modules if m.split('.')[0] in ('requests', 'yaml'))\n"
+        "print('os_helper.envelope' in sys.modules, heavy)\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", probe], cwd=REPO, capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.stdout.strip() == "True []"

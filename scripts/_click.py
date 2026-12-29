@@ -149,7 +149,7 @@ class FormatChoice(click.Choice):
     The suite's command-line contract (lot 7, 2026-12-28) asks for JSON with
     ``--json`` alone. A script keeps ``--format`` for its other formats and
     takes this type, so that ``--format json`` fails with the flag to use.
-    It lives here, not beside the package's ``_envelope.py``: a script that
+    It lives here, not in the package's ``_contract.py``: a script that
     imported its package at module level would close an import cycle, since
     the package re-exports the scripts.
     """

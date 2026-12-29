@@ -336,7 +336,7 @@ def _cli(
     )
 
     if as_json:
-        from sprezzature_audio._envelope import emit
+        from os_helper.envelope import emit
 
         emit(
             {

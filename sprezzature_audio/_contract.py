@@ -1,22 +1,21 @@
 """
-The lot-7 command-line contract for what :mod:`._envelope` does not cover.
+The lot-7 command-line contract for a command that is not a click group.
 
-:class:`._envelope.Group` keeps the contract for a click group. Two cases
-remain, and this module holds both:
+:class:`os_helper.envelope.Group` keeps the contract for a click group. Most
+``sprezzature-*-<tool>`` console scripts are one click command run through
+``_click.run_command``; :func:`run` gives them the same rules as the group:
+the result alone on stdout, a failed envelope when JSON was asked for, one
+``Error:`` line on stderr for an anticipated failure, exit 130 on Ctrl-C, the
+traceback kept for a bug. A click command that is itself the console script
+takes ``cls=Command`` for the same rules.
 
-* a command that is not a group. Most ``sprezzature-*-<tool>`` console
-  scripts are one click command run through ``_click.run_command``;
-  :func:`run` gives them the same rules as the group: the result alone on
-  stdout, a failed envelope when JSON was asked for, one ``Error:`` line on
-  stderr for an anticipated failure, exit 130 on Ctrl-C, the traceback kept
-  for a bug. A click command that is itself the console script takes
-  ``cls=Command`` for the same rules.
-* the retired ``--format json``: JSON is asked for with ``--json`` alone.
-  :class:`FormatChoice` keeps ``--format`` for the formats that are not JSON
-  and refuses ``json`` with a message that names ``--json``.
-
-This file names no brick, so the same text serves every sprezzature package
-that adopted the contract.
+The envelope itself (its three keys, the anticipated failures, the exit code
+of Ctrl-C) comes from :mod:`os_helper.envelope`, shared by the whole suite
+since os-helper 4.4.0. This file names no brick: every sprezzature package
+that adopted the contract holds the same text, except for :class:`FormatChoice`.
+That class refuses the retired ``--format json`` with a message naming
+``--json``; it sits here only in a brick without ``scripts/_click.py``,
+which holds it otherwise.
 
 Author
 ------
@@ -30,8 +29,7 @@ from collections.abc import Sequence
 from typing import Any
 
 import click
-
-from ._envelope import ANTICIPATED, INTERRUPTED, _write
+from os_helper.envelope import ANTICIPATED, INTERRUPTED, fail
 
 #: Exit code of a usage error, click's and argparse's convention.
 USAGE_ERROR = 2
@@ -39,18 +37,8 @@ USAGE_ERROR = 2
 _JSON_MODE = "contract.json"
 
 
-class FormatChoice(click.Choice):
-    """``--format`` for the formats that are not JSON; ``json`` names ``--json``."""
-
-    def convert(self, value: Any, param: click.Parameter | None, ctx: click.Context | None) -> Any:
-        """Refuse ``json`` with the flag that replaced it, then convert as a Choice."""
-        if isinstance(value, str) and value.lower() == "json":
-            self.fail("JSON is asked for with --json, not --format json.", param, ctx)
-        return super().convert(value, param, ctx)
-
-
 class Command(click.Command):
-    """A single click command that keeps the contract of :mod:`._envelope`.
+    """A single click command that keeps the contract of :mod:`os_helper.envelope`.
 
     ``json_by_default`` says that the command prints JSON with no option
     asked; otherwise ``--json`` switches it on. ``exit_code_on_failure`` is
@@ -98,7 +86,7 @@ class _Failure(click.ClickException):
 def _fail(as_json: bool, kind: str, message: str) -> None:
     """Write the failed envelope, when JSON was asked for."""
     if as_json:
-        _write({"ok": False, "data": None, "error": {"type": kind, "message": message}})
+        fail(kind, message)
 
 
 def run(
@@ -127,7 +115,7 @@ def run(
     -------
     int
         What the command body returned (``0`` for ``None``), the code of a
-        click error, :data:`._envelope.INTERRUPTED` on Ctrl-C, or
+        click error, :data:`os_helper.envelope.INTERRUPTED` on Ctrl-C, or
         ``exit_code_on_failure``.
 
     Raises

@@ -7,17 +7,11 @@ name = "sprezzature-audio"
 version = "1.14.0"
 description = "Speech-to-text, speaker diarization, speaker identification, multilingual caption translation, and narration. Local-first: Whisper, NeMo Sortformer, TitaNet, Kokoro, local LLM."
 readme = "README.md"
-# `<3.14` since 2026-11-01, and it is the one real cost of putting everything
-# in the base. `vocal-helper`, `audio-helper`, `video-helper` and
-# `speaker-helper` each declare `>=3.10,<3.14` at the floor versions named
-# below -- read off the PyPI simple index, not off any installed copy, because
-# a floor is not a pin. While they sat behind extras the base install was
-# `click` and `langdetect` and resolved on 3.14; a reader who never asked for
-# a voice was not refused the interpreter. One `pip install` means the
-# ceiling is the package's, so the package says so. The alternative was to
-# keep promising 3.14 and hand the reader
-# `ERROR: Could not find a version that satisfies the requirement`.
-requires-python = ">=3.10,<3.14"
+# A floor only, never a ceiling (suite rule, 2026-12-29). The `<3.14` set on
+# 2026-11-01 followed `vocal-helper`, `audio-helper`, `video-helper` and
+# `speaker-helper`, which capped the interpreter then; every suite helper now
+# declares `>=3.10` alone.
+requires-python = ">=3.10"
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
 authors = [{name = "Warith HARCHAOUI", email = "warithmetics@deraison.ai"}]
@@ -72,8 +66,7 @@ dependencies = [
     # so an install satisfying the old `>=0.11.0` could narrate French in
     # another voice while every import and every test passed. 0.14.1 rather
     # than 0.12.0 because 0.14.1 is the version actually measured: asked for
-    # both languages offline it answers chatterbox. Capped `<1` and not
-    # `<0.15` because a 0.x minor breaks as freely as a major.
+    # both languages offline it answers chatterbox.
     # `openvoice` joins them, folded in from `[narrate-openvoice]` on
     # 2026-11-01. The extra's own comment used to claim it *had* to stay an
     # extra because OpenVoice ships from GitHub with no wheel of its own --
@@ -88,13 +81,15 @@ dependencies = [
     # `speaker-helper`'s catalogue at all** -- `default_operating_points()`
     # returns chatterbox, kokoro and kyutai -- so the router can never answer
     # it. It is reachable only by `--engine openvoice`, by hand.
-    "speaker-helper[kokoro,detect,chatterbox,openvoice]>=0.14.1,<1",
+    "speaker-helper[kokoro,detect,chatterbox,openvoice]>=0.14.1",
     # Declared even though `speaker-helper` already pulls it, because
     # `scripts/install_narrate.py` imports `download_file` from it by name:
     # the 325 MB Kokoro graph is fetched through the suite's resumable
     # primitive, so a dropped connection continues instead of starting over.
     # Same reason `sprezzature-video` names it alongside `audio-helper`.
-    "os-helper>=4.0.0,<5",
+    # 4.4.0 is the floor since lot 7: the command line takes its envelope
+    # `{ok, data, error}` from `os_helper.envelope`, which first ships there.
+    "os-helper>=4.4.0",
 
     # ------------------------------------------- l'autre sens : lire la parole
     # Captions and diarisation, folded in from `[captions]` and `[diarize]` on
@@ -104,9 +99,9 @@ dependencies = [
     # three whisper loads and three runs of minutes, 2.6 ms apart, and threw
     # two results away. A Sortformer load is a gigabyte of weights and two
     # runs on one recording used to each pay for it.
-    "vocal-helper>=0.6.0,<6",
-    "audio-helper>=2.6.1,<3",
-    "video-helper>=1.7.0,<3",
+    "vocal-helper>=0.6.0",
+    "audio-helper>=2.6.1",
+    "video-helper>=1.7.0",
     # The floor is 1.3.2 and it is load-bearing. Up to and including 1.3.1,
     # `SqliteLedger.__init__` ran `PRAGMA journal_mode=WAL`, which needs
     # exclusive access to the file, and SQLite answers a journal-mode change
@@ -118,27 +113,18 @@ dependencies = [
     # `scripts/_wallet.py`'s retry stays, and this floor is what lets its prose
     # say what it is really for: a file that is not a database, which is a disk
     # and not a release. Raising the floor removed the cause, not the defence.
-    "wallet-helper>=1.3.2,<2",
+    "wallet-helper>=1.3.2",
     "nemo_toolkit[asr]>=1.23.0",
     "numpy>=1.24",
 
     # ----------------------------------------------------------- la traduction
-    # From `[translate]`. Worth one note that took two readings to get right:
-    # `best-engine-ai-helper` declares plain `>=3.10` on the index, so it
-    # looks clean -- but its own base names `os-helper` (`>=1.5.0` at 0.4.0,
-    # `<5,>=2.9.0` at 1.11.0), and **no
-    # os-helper release on PyPI has ever shipped without `<3.14`** (checked
-    # across the whole simple index, not sampled). The ceiling arrives one hop
-    # down and arrives unavoidably.
-    #
-    # The floor is 1.11.0 since 2026-11-05, for two reasons read off the index.
-    # The translator and the name guesser now pass the server they probed to
-    # `chat(engine=...)`, which exists from 1.1.0; and every release from 1.0.0
+    # From `[translate]`. The floor is 1.11.0 since 2026-11-05, read off the
+    # index. The translator and the name guesser pass the server they probed
+    # to `chat(engine=...)`, which exists from 1.1.0; every release from 1.0.0
     # to 1.10.0 caps `os-helper` below 3 or 4, so none of them can install
-    # beside the `os-helper>=4` above. 1.11.0 is the first that both accepts
-    # `engine=` and allows `os-helper<5`. 0.4.0 resolved only because it named
-    # `os-helper>=1.5.0` uncapped, and it had no `engine=`.
-    "best-engine-ai-helper>=1.14.1,<2",
+    # beside the `os-helper>=4.4.0` above. 1.11.0 is the first that has both.
+    # 1.14.1 since 2026-12-19, for its `server` module.
+    "best-engine-ai-helper>=1.14.1",
 
     # ------------------------------------------------- les surfaces HTTP et MCP
     # From `[api]` and `[mcp]`. `pydantic` is named because
@@ -151,11 +137,11 @@ dependencies = [
     "uvicorn[standard]>=0.30",
     "pydantic>=2.0",
     "fastapi-mcp>=0.3",
-    # fastapi-mcp 0.4.0 declares `mcp>=1.12.0` with no upper bound but calls
-    # `Server(name, description)` positionally; mcp 2.0.0 made `description`
-    # keyword-only, so an unconstrained resolve breaks `FastApiMCP(...)` at
-    # construction. Verified: pip installs mcp 2.2.0 alongside fastapi-mcp
-    # 0.4.0 and `sprezzature_audio.mcp` then raises TypeError on import.
+    # The one ceiling left, measured on 2026-12-29. fastapi-mcp 0.4.0, its
+    # latest release, crashes on mcp 2.4.1 (`Server.__init__() takes 2
+    # positional arguments but 3 were given`). mcp 2.4 also pulls
+    # cryptography 51, which has no wheel for macOS x86_64 and fails to build
+    # there.
     "mcp<2.0",
 ]
 

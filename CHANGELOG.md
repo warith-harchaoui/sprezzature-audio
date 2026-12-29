@@ -40,11 +40,19 @@ The one-line JSON report of `sprezzature-audio-narrate-*` keeps its shape:
 
 ### Added
 
-- `sprezzature_audio/_envelope.py`, the envelope module shared by the suite,
-  copied byte for byte. `sprezzature_audio/_contract.py` runs a command that is
-  not a group under the same rules. `FormatChoice` in `scripts/_click.py`, the
-  canonical copy of the suite, refuses `--format json`.
-  `tests/test_cli_contract.py` guards the contract.
+- The envelope comes from `os_helper.envelope`, shared by the whole suite
+  since os-helper 4.4.0, now the floor. The copy `sprezzature_audio/_envelope.py`
+  is gone. `sprezzature_audio/_contract.py` runs a command that is not a group
+  under the same rules through the public `envelope.fail`. `FormatChoice` in
+  `scripts/_click.py`, the canonical copy of the suite, refuses `--format json`.
+  `tests/test_cli_contract.py` guards the contract; one of its tests checks
+  that importing the command line loads neither `requests` nor `yaml`.
+- Floors only, never a ceiling (suite rule, 2026-12-29). The caps are gone from
+  `pyproject.toml` and `requirements-dev.txt`, `requires-python <3.14` among
+  them. `mcp<2.0` stays, measured that day: fastapi-mcp 0.4.0 crashes on
+  mcp 2.4.1, which also pulls cryptography 51, with no wheel for macOS x86_64.
+  `tests/test_floors_only.py` replaces `tests/test_a_capped_extra_says_so.py`
+  and refuses any other ceiling.
 
 ## [1.13.0] — 2026-12-19
 

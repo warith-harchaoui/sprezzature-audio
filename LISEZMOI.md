@@ -96,7 +96,7 @@ sprezzature-audio-install-voice --engine openvoice
 
 Deux conséquences à énoncer plutôt qu'à découvrir :
 
-- **Python 3.10 à 3.13.** `requires-python` vaut `>=3.10,<3.14`, parce que `vocal-helper`, `audio-helper`, `video-helper` et `speaker-helper` déclarent tous `<3.14` aux versions que nomme le manifeste.
+- **Python 3.10 ou plus récent.** `requires-python` vaut `>=3.10`, sans plafond : chaque dépendance ne nomme qu'un plancher, sauf `mcp<2.0` (fastapi-mcp 0.4.0 plante sur mcp 2.4).
 - **torch vient avec**, par `speaker-helper[chatterbox]` et `nemo_toolkit[asr]`. Importer la bibliothèque ne le charge pas : `import sprezzature_audio` pour lire un WebVTT ne touche aucun modèle, et un test l'impose.
 
 ## Démarrage rapide
