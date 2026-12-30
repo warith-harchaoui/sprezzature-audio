@@ -871,6 +871,21 @@ def test_run_command_help_and_version_exit_0(capsys: pytest.CaptureFixture[str])
     assert sc._version() in capsys.readouterr().out
 
 
+def test_run_command_click_exception_is_one_line_not_a_traceback(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A ClickException the body raises prints ``Error:`` and returns its code."""
+    import _click as sc
+    import click
+
+    @sc.sprezzature_command("my-tool", help="Does a thing.")
+    def cmd() -> int:
+        raise click.ClickException("the input is unreadable")
+
+    assert sc.run_command(cmd, []) == 1
+    assert "Error: the input is unreadable" in capsys.readouterr().err
+
+
 def test_sprezzature_command_usage_line_shows_help_token() -> None:
     """SprezzatureCommand injects [--help] into the usage line Click renders."""
     import _click as sc
