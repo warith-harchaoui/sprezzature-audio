@@ -104,7 +104,7 @@ sys.path.insert(0, str(_PathHelper(__file__).resolve().parent))
 import click
 from _click import sprezzature_command  # noqa: E402
 from caption_diarize import _read_turns  # noqa: E402
-from diarize_from_nemo import extract_audio, pick_device  # noqa: E402
+from diarize_from_nemo import extract_audio, move_to_device, pick_device  # noqa: E402
 
 #: Where install_diarize.py caches NeMo checkpoints.
 NEMO_DIR: Path = (
@@ -152,11 +152,7 @@ def _titanet_model(model_tag: str, device: str) -> Any:
     os.environ.setdefault("NEMO_CACHE_DIR", str(NEMO_DIR))
     model = EncDecSpeakerLabelModel.from_pretrained(model_tag)
     model.eval()
-    try:
-        model = model.to(device)
-    except Exception:  # noqa: BLE001
-        pass
-    return model
+    return move_to_device(model, device, model_tag)
 
 
 # ── Embedding helpers ──────────────────────────────────────────────────────

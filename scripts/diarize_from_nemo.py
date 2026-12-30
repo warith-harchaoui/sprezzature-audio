@@ -202,6 +202,27 @@ def pick_device(explicit: str = "") -> str:
     return "cpu"
 
 
+def move_to_device(model: Any, device: str, model_tag: str) -> Any:
+    """Move `model` to `device`; on failure, keep it where it is and say so.
+
+    A slow run beats no run, so the fallback stays. It is no longer silent:
+    one stderr line names the error and the device the model actually runs
+    on, because the ``Loading … on <device>`` line before it would otherwise
+    be the last word.
+    """
+    try:
+        return model.to(device)
+    # Torch raises RuntimeError, AssertionError or a backend-specific error
+    # for a device it was not built for; none of them is worth a crash.
+    except Exception as exc:  # noqa: BLE001
+        actual = getattr(model, "device", "cpu")
+        print(
+            f"[warn] {model_tag} could not move to {device} ({exc}); running on {actual}",
+            file=sys.stderr,
+        )
+        return model
+
+
 def _sortformer_model(model_tag: str, device: str) -> Any:
     """Load a Sortformer checkpoint via NeMo's ``from_pretrained``.
 
@@ -229,11 +250,7 @@ def _sortformer_model(model_tag: str, device: str) -> Any:
     os.environ.setdefault("NEMO_CACHE_DIR", str(NEMO_DIR))
     model = SortformerEncLabelModel.from_pretrained(model_tag)
     model.eval()
-    try:
-        model = model.to(device)
-    except Exception:  # noqa: BLE001 (fall back to CPU)
-        pass
-    return model
+    return move_to_device(model, device, model_tag)
 
 
 def diarize(
