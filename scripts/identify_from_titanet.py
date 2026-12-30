@@ -103,6 +103,7 @@ if TYPE_CHECKING:
 sys.path.insert(0, str(_PathHelper(__file__).resolve().parent))
 import click
 from _click import sprezzature_command  # noqa: E402
+from caption_diarize import _read_turns  # noqa: E402
 from diarize_from_nemo import extract_audio, pick_device  # noqa: E402
 
 #: Where install_diarize.py caches NeMo checkpoints.
@@ -186,7 +187,7 @@ def embed_clip(model: Any, wav_path: Path) -> numpy.ndarray:
     return emb / norm
 
 
-def slice_wav(src_wav: Path, dst_wav: Path, start: float, end: float) -> None:
+def slice_wav(src_wav: Path, dst_wav: Path, start: float, end: float) -> int:
     """Cut ``[start, end]`` (seconds) from ``src_wav`` into ``dst_wav``.
 
     Uses stdlib ``wave``, so no ffmpeg is needed at this point (the caller
@@ -202,6 +203,12 @@ def slice_wav(src_wav: Path, dst_wav: Path, start: float, end: float) -> None:
         Slice start in seconds.
     end : float
         Slice end in seconds (clipped to file length).
+
+    Returns
+    -------
+    int
+        Frames written. ``0`` when the slice lies past the end of the file,
+        which happens when the turns were computed on a longer recording.
     """
     import wave
 
@@ -210,7 +217,8 @@ def slice_wav(src_wav: Path, dst_wav: Path, start: float, end: float) -> None:
         nch = fin.getnchannels()
         sw = fin.getsampwidth()
         n_frames = fin.getnframes()
-        s = max(0, int(start * fr))
+        # Clamped on both sides: setpos() past the last frame is wave.Error.
+        s = min(n_frames, max(0, int(start * fr)))
         e = min(n_frames, int(end * fr))
         fin.setpos(s)
         frames = fin.readframes(max(0, e - s))
@@ -219,6 +227,7 @@ def slice_wav(src_wav: Path, dst_wav: Path, start: float, end: float) -> None:
         fout.setsampwidth(sw)
         fout.setframerate(fr)
         fout.writeframes(frames)
+    return len(frames) // max(1, nch * sw)
 
 
 def build_speaker_centroids(
@@ -267,7 +276,8 @@ def build_speaker_centroids(
             embs: list[np.ndarray] = []
             for i, (s, e) in enumerate(selected):
                 clip = tmp_dir / f"spk{spk}_clip{i}.wav"
-                slice_wav(wav_path, clip, s, e)
+                if slice_wav(wav_path, clip, s, e) == 0:
+                    continue
                 embs.append(embed_clip(model, clip))
             if embs:
                 stacked = np.stack(embs, axis=0)
@@ -409,15 +419,18 @@ def _cli(
         click.echo(f"No such file: {audio_path}", err=True)
         return 1
 
-    turns: list[dict[str, Any]] = json.loads(diarization_json.read_text(encoding="utf-8"))
-
-    dev = pick_device(device)
-    print(f"→ Loading {model} on {dev}…", file=sys.stderr)
-    m = _titanet_model(model, dev)
+    # Both inputs are checked before the model loads: a malformed turn file
+    # or an unreadable recording is refused in a second, not after the
+    # minutes a TitaNet checkpoint takes to load.
+    turns: list[dict[str, Any]] = _read_turns(diarization_json)
 
     with tempfile.TemporaryDirectory() as tmp:
         wav_path = Path(tmp) / "input.wav"
         extract_audio(audio_path, wav_path)
+
+        dev = pick_device(device)
+        print(f"→ Loading {model} on {dev}…", file=sys.stderr)
+        m = _titanet_model(model, dev)
 
         print("→ Building speaker centroids…", file=sys.stderr)
         speaker_centroids = build_speaker_centroids(m, wav_path, turns)
