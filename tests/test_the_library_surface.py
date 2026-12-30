@@ -131,11 +131,12 @@ def test_every_lazy_name_names_a_real_module(name: str, module: str) -> None:
 
 def test_an_ambiguous_name_is_not_exported() -> None:
     """
-    Two modules define ``extract_audio`` and they are not the same function.
+    Two modules defined ``extract_audio`` and they were not the same function.
 
-    A single bare export would silently be whichever one was listed last,
-    which is the quiet half of this failure: the import works, the call
-    works, and the wrong code ran.
+    A single bare export would silently have been whichever one was listed
+    last, which is the quiet half of this failure: the import works, the
+    call works, and the wrong code ran. Both now import the one in the
+    private ``scripts/_extract.py``, which stays out of the public surface.
     """
     assert "extract_audio" not in sprezzature_audio.__all__
 

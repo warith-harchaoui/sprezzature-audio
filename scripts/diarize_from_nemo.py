@@ -108,6 +108,7 @@ from typing import Any
 sys.path.insert(0, str(_PathHelper(__file__).resolve().parent))
 import click
 from _click import FormatChoice, sprezzature_command  # noqa: E402
+from _extract import VIDEO_EXTS, extract_audio  # noqa: E402, F401
 from _wallet import memoized  # noqa: E402
 
 # ── Module-level configuration ──────────────────────────────────────────────
@@ -137,70 +138,6 @@ NO_CACHE: bool = bool(os.environ.get("SPREZZATURE_NO_CACHE") or os.environ.get("
 
 #: Default Hugging Face id for the Sortformer diarization model.
 DEFAULT_MODEL: str = "nvidia/diar_sortformer_4spk-v1"
-
-#: Video containers whose audio track needs extracting.
-VIDEO_EXTS: frozenset[str] = frozenset({".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"})
-
-
-# ── Audio extraction ────────────────────────────────────────────────────────
-
-
-def extract_audio(src: Path, dst: Path) -> None:
-    """Re-encode ``src`` to a 16 kHz mono WAV at ``dst``.
-
-    Mirrors the extraction logic in :mod:`captions_from_whisper` so
-    callers can reuse a single WAV between captioning and diarization.
-
-    Parameters
-    ----------
-    src : pathlib.Path
-        Source audio or video file.
-    dst : pathlib.Path
-        Output WAV path. The parent directory is created if missing.
-
-    Raises
-    ------
-    SystemExit
-        On any extraction failure (no helper, no ``ffmpeg``).
-    """
-    import shutil
-    import subprocess
-
-    dst.parent.mkdir(parents=True, exist_ok=True)
-
-    try:
-        from video_helper import extract_audio_track  # type: ignore
-
-        if src.suffix.lower() in VIDEO_EXTS:
-            extract_audio_track(str(src), str(dst), sample_rate=16000, channels=1)
-            return
-    except ImportError:
-        pass
-    try:
-        from audio_helper import sound_converter  # type: ignore
-
-        sound_converter(str(src), str(dst), freq=16000, channels=1)
-        return
-    except ImportError:
-        pass
-
-    if shutil.which("ffmpeg") is None:
-        sys.exit(
-            "Neither `audio-helper` / `video-helper` nor `ffmpeg` is available.\n"
-            "Install one of:\n"
-            "    pip install audio-helper   (PyPI)\n"
-            "    pip install video-helper   (PyPI)\n"
-            "    brew install ffmpeg   (macOS / Homebrew: https://brew.sh)\n"
-            "    apt install ffmpeg    (Debian / Ubuntu)\n"
-            "    winget install Gyan.FFmpeg   (Windows)\n"
-        )
-    subprocess.run(
-        ["ffmpeg", "-y", "-i", str(src), "-ac", "1", "-ar", "16000", str(dst)],
-        check=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-
 
 # ── Cache helpers ───────────────────────────────────────────────────────────
 

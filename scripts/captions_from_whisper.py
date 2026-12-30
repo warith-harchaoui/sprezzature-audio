@@ -78,8 +78,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import shutil
-import subprocess
 import sys
 from pathlib import Path as _PathHelper
 
@@ -98,6 +96,7 @@ if TYPE_CHECKING:
 # Vocabulary + language helpers, shared with the other model-backed scripts.
 sys.path.insert(0, str(Path(__file__).parent))
 import _vtt  # noqa: E402
+from _extract import VIDEO_EXTS, extract_audio  # noqa: E402, F401
 from _lang import detect_text_language  # noqa: E402
 from _provenance import vtt_note  # noqa: E402
 from _vocab import resolve_vocab_terms  # noqa: E402
@@ -131,77 +130,6 @@ NO_CACHE: bool = bool(os.environ.get("SPREZZATURE_NO_CACHE") or os.environ.get("
 
 #: Default model alias if the user does not pass ``--model``.
 DEFAULT_MODEL: str = "large-v3-turbo"
-
-#: Extensions recognized as video containers (have an audio track to extract).
-VIDEO_EXTS: frozenset[str] = frozenset({".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"})
-
-
-# ── Audio extraction (helper libs first, ffmpeg fallback) ───────────────────
-
-
-def extract_audio(src: Path, dst: Path) -> None:
-    """
-    Re-encode the audio track of ``src`` to a 16 kHz mono WAV at ``dst``.
-
-    The helper libraries `audio-helper`_ / `video-helper`_ are tried first;
-    if either is unavailable, the function falls back to a ``ffmpeg``
-    subprocess.
-
-    Parameters
-    ----------
-    src : Path
-        Source audio or video file.
-    dst : Path
-        Output WAV path. The parent directory is created if missing.
-
-    Raises
-    ------
-    SystemExit
-        On any extraction failure (no helper, no ``ffmpeg``).
-
-    .. _audio-helper: https://github.com/warith-harchaoui/audio-helper
-    .. _video-helper: https://github.com/warith-harchaoui/video-helper
-    """
-    dst.parent.mkdir(parents=True, exist_ok=True)
-
-    # Optimistic import: the helpers are not required.
-    try:
-        from video_helper import extract_audio_track  # type: ignore
-
-        if src.suffix.lower() in VIDEO_EXTS:
-            extract_audio_track(str(src), str(dst), sample_rate=16000, channels=1)
-            return
-    except ImportError:
-        pass
-    try:
-        from audio_helper import sound_converter  # type: ignore
-
-        sound_converter(str(src), str(dst), freq=16000, channels=1)
-        return
-    except ImportError:
-        pass
-
-    # ffmpeg fallback. Quiet, single-pass, overwrite if present.
-    if shutil.which("ffmpeg") is None:
-        sys.exit(
-            "Neither `audio-helper` / `video-helper` nor `ffmpeg` is available.\n"
-            "Install one of:\n"
-            "    pip install audio-helper   (PyPI)\n"
-            "    pip install video-helper   (PyPI)\n"
-            "    brew install ffmpeg   (macOS / Homebrew: https://brew.sh)\n"
-            "    apt install ffmpeg    (Debian / Ubuntu)\n"
-            "    winget install Gyan.FFmpeg   (Windows)\n"
-        )
-    subprocess.run(
-        ["ffmpeg", "-y", "-i", str(src), "-ac", "1", "-ar", "16000", str(dst)],
-        check=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        # Guard against a wedged ffmpeg on a corrupt/streaming input. Audio
-        # extraction is fast; 30 min is generous even for a feature-length file.
-        timeout=1800,
-    )
-
 
 # ── Prompt composition ─────────────────────────────────────────────────────
 

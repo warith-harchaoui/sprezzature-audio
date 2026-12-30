@@ -167,10 +167,10 @@ _LAZY: dict[str, str] = {
     "sample_one_voice": "pick_voice",
 }
 
-# `extract_audio` is in neither list, and that is the point. Two modules
-# define a function by that name — captions_from_whisper and
-# diarize_from_nemo — and they are not the same function. A single bare
-# export would silently be whichever one was listed last.
+# `extract_audio` is in neither list. captions_from_whisper and
+# diarize_from_nemo once defined two different functions by that name, and a
+# single bare export would silently have been whichever one was listed last.
+# Both now import the one in scripts/_extract.py, a private module.
 
 
 def __getattr__(name: str) -> Any:
