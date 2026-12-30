@@ -63,6 +63,26 @@ def test_a_negative_time_clamps_to_zero() -> None:
     assert format_timestamp(-5) == "00:00:00.000"
 
 
+@pytest.mark.parametrize(
+    ("seconds", "expected"),
+    [
+        (1.001, "00:00:01.001"),
+        (2.3, "00:00:02.300"),
+        (1.0019, "00:00:01.001"),
+        (59.9999, "00:00:59.999"),
+    ],
+)
+def test_float_error_does_not_cost_a_millisecond(seconds: float, expected: str) -> None:
+    """
+    Truncation drops what lies past the millisecond, never the millisecond.
+
+    ``1.001 * 1000`` is ``1000.9999999999999`` in binary floating point, so a
+    bare ``int()`` wrote ``1.000``. The epsilon absorbs that error and nothing
+    more: ``1.0019`` still truncates to ``1.001``.
+    """
+    assert format_timestamp(seconds) == expected
+
+
 def test_whisper_units_convert() -> None:
     """pywhispercpp counts in 10-ms units and nothing else in the suite does."""
     assert from_centiseconds(6134) == 61.34
