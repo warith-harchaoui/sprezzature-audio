@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The scripts find and run ffmpeg, the engine probes and the benchmarked
+  command through os-helper. `os_helper.unzip_folder` unpacks the OpenVoice
+  archive and refuses any member bound for a path outside the cache folder.
+- On an Apple silicon Mac running an x86_64 Python under Rosetta, the thread
+  count is the performance cores again, where it counted every logical CPU.
+  The floor rises to `os-helper>=5.1.0`.
+
 ## [1.14.0] — 2026-12-29
 
 ### Changed (breaking)

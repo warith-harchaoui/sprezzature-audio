@@ -87,9 +87,11 @@ dependencies = [
     # the 325 MB Kokoro graph is fetched through the suite's resumable
     # primitive, so a dropped connection continues instead of starting over.
     # Same reason `sprezzature-video` names it alongside `audio-helper`.
-    # 4.4.0 is the floor since lot 7: the command line takes its envelope
-    # `{ok, data, error}` from `os_helper.envelope`, which first ships there.
-    "os-helper>=4.4.0",
+    # The command line takes its envelope `{ok, data, error}` from
+    # `os_helper.envelope` (4.4.0). The floor is 5.1.0 since 2026-12-30:
+    # `scripts/_device.py` asks `os_helper.apple_silicon()`, which first
+    # ships there, and the scripts run ffmpeg through `os_helper.system`.
+    "os-helper>=5.1.0",
 
     # ------------------------------------------- l'autre sens : lire la parole
     # Captions and diarisation, folded in from `[captions]` and `[diarize]` on
@@ -122,7 +124,7 @@ dependencies = [
     # index. The translator and the name guesser pass the server they probed
     # to `chat(engine=...)`, which exists from 1.1.0; every release from 1.0.0
     # to 1.10.0 caps `os-helper` below 3 or 4, so none of them can install
-    # beside the `os-helper>=4.4.0` above. 1.11.0 is the first that has both.
+    # beside the os-helper floor above. 1.11.0 is the first that has both.
     # 1.14.1 since 2026-12-19, for its `server` module.
     "best-engine-ai-helper>=1.14.1",
 

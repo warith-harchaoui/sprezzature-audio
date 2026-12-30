@@ -42,7 +42,7 @@ def no_helpers(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make both helper libraries unimportable, so the ffmpeg fallback runs."""
     monkeypatch.setitem(sys.modules, "audio_helper", None)
     monkeypatch.setitem(sys.modules, "video_helper", None)
-    monkeypatch.setattr(_extract.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(_extract.osh, "which", lambda name: "/usr/bin/ffmpeg")
 
 
 def _broken(tmp_path: Path) -> Path:
@@ -58,11 +58,11 @@ def test_both_commands_share_one_extractor() -> None:
 def test_an_ffmpeg_failure_names_the_file_and_keeps_its_reason(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_helpers: None
 ) -> None:
-    def fail(cmd: list[str], **kwargs: object) -> None:
+    def fail(cmd: list[str], **kwargs: object) -> dict[str, object]:
         assert kwargs.get("timeout"), "the ffmpeg fallback must carry a timeout"
-        raise subprocess.CalledProcessError(1, cmd, stderr=FFMPEG_STDERR)
+        return {"code": 1, "out": "", "err": FFMPEG_STDERR.decode()}
 
-    monkeypatch.setattr(_extract.subprocess, "run", fail)
+    monkeypatch.setattr(_extract.osh, "system", fail)
     with pytest.raises(ValueError, match="broken.mp3") as exc:
         _extract.extract_audio(_broken(tmp_path), tmp_path / "out.wav")
     assert "Invalid data found when processing input" in str(exc.value)
@@ -74,7 +74,7 @@ def test_a_wedged_ffmpeg_is_a_runtime_error(
     def hang(cmd: list[str], **kwargs: object) -> None:
         raise subprocess.TimeoutExpired(cmd, float(kwargs["timeout"]))  # type: ignore[arg-type]
 
-    monkeypatch.setattr(_extract.subprocess, "run", hang)
+    monkeypatch.setattr(_extract.osh, "system", hang)
     with pytest.raises(RuntimeError, match="broken.mp3"):
         _extract.extract_audio(_broken(tmp_path), tmp_path / "out.wav")
 
@@ -102,10 +102,10 @@ def test_the_command_answers_one_error_line(
     no_helpers: None,
     module: ModuleType,
 ) -> None:
-    def fail(cmd: list[str], **kwargs: object) -> None:
-        raise subprocess.CalledProcessError(1, cmd, stderr=FFMPEG_STDERR)
+    def fail(cmd: list[str], **kwargs: object) -> dict[str, object]:
+        return {"code": 1, "out": "", "err": FFMPEG_STDERR.decode()}
 
-    monkeypatch.setattr(_extract.subprocess, "run", fail)
+    monkeypatch.setattr(_extract.osh, "system", fail)
     code = module.main([str(_broken(tmp_path))])
     err = capsys.readouterr().err
     assert code == 1

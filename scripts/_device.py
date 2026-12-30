@@ -54,11 +54,12 @@ Author
 
 from __future__ import annotations
 
-import os
 import platform
 import subprocess
 from functools import lru_cache
 from typing import Any
+
+import os_helper as osh
 
 
 @lru_cache(maxsize=1)
@@ -68,15 +69,17 @@ def performance_cores() -> int:
 
     On Apple silicon ``hw.perflevel0.logicalcpu`` is the performance
     cluster; the efficiency cluster is ``perflevel1`` and is deliberately
-    excluded. On every other platform this is ``os.cpu_count()``, since
-    there is no asymmetry to correct for.
+    excluded, under Rosetta too: :func:`os_helper.apple_silicon` reads the
+    hardware, where ``platform.machine()`` names the interpreter's build. On
+    every other platform this is the logical CPU count, since there is no
+    asymmetry to correct for.
 
     Returns
     -------
     int
         At least 1.
     """
-    if platform.system() == "Darwin" and platform.machine() == "arm64":
+    if osh.apple_silicon():
         try:
             out = subprocess.run(
                 ["sysctl", "-n", "hw.perflevel0.logicalcpu"],
@@ -89,7 +92,7 @@ def performance_cores() -> int:
                 return count
         except (ValueError, OSError, subprocess.SubprocessError):
             pass  # fall through to the portable count
-    return max(1, os.cpu_count() or 1)
+    return max(1, osh.cpu_count_logical())
 
 
 def compute_threads(reserve: int = 0) -> int:

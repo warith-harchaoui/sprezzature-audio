@@ -70,7 +70,6 @@ from __future__ import annotations
 import importlib
 import json
 import sys
-import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -116,18 +115,18 @@ def _download(url: str, dest: Path) -> None:
     Resuming is the difference between finishing on a bad connection and
     never finishing on one.
 
-    ``check_url=False`` is deliberate, and measured. ``download_file``'s
-    precondition is ``os_helper.is_working_url``, which answers **False** for
-    both Kokoro URLs: it probes with ``requests.head``, whose default is
-    ``allow_redirects=False``, and a GitHub release asset answers 302 towards
-    the CDN — a followed HEAD on each returns 200 with the right
-    ``Content-Length``. Leaving the precondition on would assert away the two
-    downloads that work.
+    ``check_url=False`` skips ``download_file``'s precondition, a HEAD
+    request through ``os_helper.is_working_url``. The reason first given here
+    no longer holds: up to os-helper 4.2.2 that probe did not follow
+    redirects, so it answered **False** for both Kokoro URLs (a GitHub release
+    asset answers 302 towards the CDN). Since 4.2.3 it follows them. The
+    probe is still left off: it costs one more request per file, and a URL
+    that fails is better reported by the download's own HTTP error than by an
+    ``AssertionError``.
 
-    (It also answers False for :data:`OPENVOICE_CHECKPOINT_URL`, and there it
-    is right for a different reason: that S3 object is a plain 404 today, with
-    or without redirects. Separate problem, upstream, and not one a
-    precondition would have fixed — it would only have renamed the failure.)
+    (:data:`OPENVOICE_CHECKPOINT_URL` is a plain 404 today, with or without
+    redirects. Separate problem, upstream, and not one a precondition would
+    have fixed — it would only have renamed the failure.)
 
     ``overwrite=True`` because the callers below have already decided to
     fetch — ``install_kokoro`` calls this precisely when the file on disk is
@@ -206,8 +205,11 @@ def install_openvoice() -> int:
     extract_dir: Path = target_dir / "checkpoints"
     if not extract_dir.is_dir():
         print(f"→ extracting into {extract_dir}", file=sys.stderr)
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            zf.extractall(extract_dir)
+        # The archive comes from the network: unzip_folder refuses a member
+        # that would land outside extract_dir, or a symlink.
+        from os_helper import unzip_folder
+
+        unzip_folder(str(zip_path), str(extract_dir))
     else:
         print(f"→ checkpoints already extracted: {extract_dir}", file=sys.stderr)
 

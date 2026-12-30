@@ -49,6 +49,8 @@ import sys
 import wave
 from pathlib import Path
 
+import os_helper as osh
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import click  # noqa: E402
@@ -159,13 +161,8 @@ def engine_is_available(engine: str) -> bool:
     if not script.is_file():
         return False
     try:
-        proc = subprocess.run(
-            [sys.executable, str(script), "--check"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        return proc.returncode == 0
+        proc = osh.system([sys.executable, str(script), "--check"], check_exitcode=False, timeout=30)
+        return proc["code"] == 0
     except (subprocess.TimeoutExpired, OSError):
         return False
 
@@ -221,7 +218,7 @@ def sample_one_voice(
     work: Path = out_dir / ".segments.json"
     work.write_text(json.dumps(segments_payload, ensure_ascii=False), encoding="utf-8")
     try:
-        proc = subprocess.run(
+        proc = osh.system(
             [
                 sys.executable,
                 str(script),
@@ -232,18 +229,17 @@ def sample_one_voice(
                 "--voice",
                 voice,
             ],
-            capture_output=True,
-            text=True,
+            check_exitcode=False,
         )
     finally:
         try:
             work.unlink()
         except OSError:
             pass
-    if proc.returncode != 0:
+    if proc["code"] != 0:
         return None
     last_line: str = next(
-        (line for line in reversed(proc.stdout.splitlines()) if line.strip()),
+        (line for line in reversed(proc["out"].splitlines()) if line.strip()),
         "",
     )
     try:

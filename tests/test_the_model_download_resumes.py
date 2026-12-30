@@ -8,13 +8,13 @@ tidy-up would delete for looking redundant, and this file is what says each
 one was a finding rather than a habit.
 
 ``check_url=False`` is the one that looks worst. ``download_file``'s
-precondition is ``os_helper.is_working_url``, which probes with
-``requests.head`` — whose default is ``allow_redirects=False`` — and a GitHub
-release asset answers 302 towards the CDN. Measured on 2026-10-31:
-``is_working_url`` returns **False** for both ``kokoro-v1.0.onnx`` and
-``voices-v1.0.bin``, while a followed HEAD on each returns 200 with the right
-``Content-Length``. With the precondition on, the installer asserts away the
-only two downloads that work.
+precondition is ``os_helper.is_working_url``, a HEAD request. Measured on
+2026-10-31, it returned **False** for both ``kokoro-v1.0.onnx`` and
+``voices-v1.0.bin``: it did not follow the 302 a GitHub release asset answers
+towards the CDN. os-helper 4.2.3 made it follow redirects. The precondition
+stays off all the same: one request fewer per file, and a failing URL is
+reported by the download's own HTTP error rather than by an
+``AssertionError``.
 
 Author
 ------
@@ -76,8 +76,7 @@ def test_the_download_resumes_rather_than_restarting(monkeypatch, tmp_path) -> N
     # Resume is the whole reason for the substitution.
     assert seen["resume"] is True
     assert seen["retries"] >= 1
-    # is_working_url says False for both real model URLs — see the module
-    # docstring. The precondition has to stay off.
+    # The precondition stays off — see the module docstring.
     assert seen["check_url"] is False
     # install_kokoro calls _download precisely when the file on disk is the
     # wrong size; the idempotent fast path would hand that wrong file back.

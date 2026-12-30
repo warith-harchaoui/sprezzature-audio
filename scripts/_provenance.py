@@ -28,7 +28,7 @@ Where it goes, by format.
 The machine-readable companion is the IPTC ``DigitalSourceType`` term
 ``trainedAlgorithmicMedia``, written as ``digital_source_type``.
 
-Stdlib only.
+The standard library, plus os-helper to find and run ffmpeg.
 
 Author
 ------
@@ -39,9 +39,9 @@ from __future__ import annotations
 
 import shutil
 import struct
-import subprocess
-import tempfile
 from pathlib import Path
+
+import os_helper as osh
 
 #: The two sentences, exactly. Lower case on purpose: ``sprezzature`` and
 #: ``deraison.ai`` are never capitalised.
@@ -96,10 +96,10 @@ def _wav_comment(path: Path) -> bool:
 
 
 def _ffmpeg_comment(path: Path) -> bool:
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = osh.which("ffmpeg")
     if ffmpeg is None:
         return False
-    with tempfile.TemporaryDirectory() as tmp:
+    with osh.temporary_folder() as tmp:
         out = Path(tmp) / f"tagged{path.suffix}"
         cmd = [
             ffmpeg, "-y", "-loglevel", "error", "-i", str(path),
@@ -112,8 +112,8 @@ def _ffmpeg_comment(path: Path) -> bool:
         if path.suffix.lower() == ".mp3":
             cmd += ["-id3v2_version", "3"]
         cmd.append(str(out))
-        done = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if done.returncode != 0 or not out.is_file() or out.stat().st_size == 0:
+        done = osh.system(cmd, check_exitcode=False)
+        if done["code"] != 0 or not out.is_file() or out.stat().st_size == 0:
             return False
         shutil.copyfile(out, path)
     return True

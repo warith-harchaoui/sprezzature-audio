@@ -73,14 +73,14 @@ from __future__ import annotations
 
 import math
 import re
-import shlex
-import subprocess
 import sys
 import time
 import unicodedata
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
+
+import os_helper as osh
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -577,7 +577,8 @@ def time_command(command: str, audio_seconds: float) -> dict[str, Any]:
     Parameters
     ----------
     command : str
-        Shell-style command, split with :mod:`shlex`.
+        Shell-style command, split by :func:`os_helper.split_command`
+        (POSIX rules on Unix, the C runtime's on Windows); no shell runs.
     audio_seconds : float
         Duration of the audio the command processes.
 
@@ -588,15 +589,15 @@ def time_command(command: str, audio_seconds: float) -> dict[str, Any]:
         ``speedup`` (its reciprocal) and the command's ``returncode``.
     """
     started = time.perf_counter()
-    completed = subprocess.run(shlex.split(command), capture_output=True, text=True)
+    completed = osh.system(command, check_exitcode=False)
     elapsed = time.perf_counter() - started
     return {
         "elapsed_s": round(elapsed, 3),
         "audio_s": audio_seconds,
         "rtf": round(elapsed / max(audio_seconds, 1e-9), 4),
         "speedup": round(max(audio_seconds, 1e-9) / max(elapsed, 1e-9), 2),
-        "returncode": completed.returncode,
-        "stderr_tail": completed.stderr.strip().splitlines()[-3:] if completed.stderr else [],
+        "returncode": completed["code"],
+        "stderr_tail": completed["err"].strip().splitlines()[-3:] if completed["err"] else [],
     }
 
 

@@ -23,10 +23,11 @@ Author
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import os_helper as osh
 
 #: Video containers whose audio track needs extracting.
 VIDEO_EXTS: frozenset[str] = frozenset({".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"})
@@ -133,17 +134,15 @@ def extract_audio(src: Path, dst: Path, *, timeout: float = EXTRACT_TIMEOUT_S) -
     dst.parent.mkdir(parents=True, exist_ok=True)
     if _with_helpers(src, dst):
         return
-    if shutil.which("ffmpeg") is None:
+    if osh.which("ffmpeg") is None:
         sys.exit(NO_EXTRACTOR)
     try:
-        subprocess.run(
+        done = osh.system(
             ["ffmpeg", "-y", "-i", str(src), "-ac", "1", "-ar", "16000", str(dst)],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
+            check_exitcode=False,
             timeout=timeout,
         )
-    except subprocess.CalledProcessError as exc:
-        raise _unreadable(src, _tail(exc.stderr)) from exc
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"ffmpeg ran past {timeout:g} s extracting the audio of {src}") from exc
+    if done["code"] != 0:
+        raise _unreadable(src, _tail(done["err"]))
