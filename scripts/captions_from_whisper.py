@@ -277,6 +277,7 @@ def resolve_vocab(
     vocab_from: Path | None,
     auto_project: bool,
     lang: str,
+    output: Path | None = None,
 ) -> str:
     """
     Resolve the final ``initial_prompt`` from the available inputs.
@@ -299,6 +300,9 @@ def resolve_vocab(
         When ``True``, find the project root and use the whole tree.
     lang : str
         Two-letter language code, used by :func:`compose_prompt`.
+    output : Path or None, optional
+        The file this run will write. A caption sibling at that path is the
+        previous run's output and is never read as vocabulary.
 
     Returns
     -------
@@ -312,6 +316,7 @@ def resolve_vocab(
         vocab_file=vocab_file,
         vocab_from=vocab_from,
         auto_project=auto_project,
+        output=output,
     )
     return compose_prompt(terms, lang)
 
@@ -836,6 +841,11 @@ def _cli(
         else:
             vocab_lang = "en"
 
+    # Resolve a sibling output path. It is known before the prompt, because
+    # the default output is the very caption sibling the prompt would mine.
+    ext: str = "txt" if fmt == "text" else fmt
+    out_path: Path = out or source.with_suffix(f".{ext}")
+
     initial_prompt: str = resolve_vocab(
         source,
         prompt=prompt,
@@ -843,6 +853,7 @@ def _cli(
         vocab_from=vocab_from,
         auto_project=auto_project,
         lang=vocab_lang,
+        output=out_path,
     )
 
     text = transcribe(
@@ -853,9 +864,6 @@ def _cli(
         initial_prompt=initial_prompt,
     )
 
-    # Resolve a sibling output path.
-    ext: str = "txt" if fmt == "text" else fmt
-    out_path: Path = out or source.with_suffix(f".{ext}")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     # The transcript is a model's reading of the recording; WebVTT has a NOTE
     # block for saying so, SubRip and plain text have no place for it.

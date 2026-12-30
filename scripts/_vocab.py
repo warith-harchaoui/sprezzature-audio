@@ -367,6 +367,26 @@ def collect_project_text(root: Path, budget: int = PROJECT_READ_BUDGET) -> str:
 # ── Source-shape resolution ────────────────────────────────────────────────
 
 
+def _caption_text(path: Path) -> str:
+    """
+    Return the words a caption sibling holds, without its markup.
+
+    A ``.vtt`` or ``.srt`` file goes through :func:`_vtt.parse`, so the
+    ``WEBVTT`` header, ``NOTE`` blocks, timings, identifiers and voice tags
+    stay out of the vocabulary. A brick that ships ``_vocab`` without
+    ``_vtt`` skips caption tracks rather than read their markup as words.
+    A ``.txt`` transcript is plain text and is returned as is.
+    """
+    raw: str = path.read_text(encoding="utf-8", errors="replace")
+    if path.suffix not in {".vtt", ".srt"}:
+        return raw
+    try:
+        from _vtt import parse
+    except ImportError:
+        return ""
+    return "\n".join(cue.text for cue in parse(raw))
+
+
 def resolve_vocab_terms(
     source: Path,
     *,
@@ -374,6 +394,7 @@ def resolve_vocab_terms(
     vocab_file: Path | None = None,
     vocab_from: Path | None = None,
     auto_project: bool = False,
+    output: Path | None = None,
 ) -> list[str]:
     """
     Resolve a list of vocabulary terms from the available inputs.
@@ -386,8 +407,11 @@ def resolve_vocab_terms(
     3. ``vocab_from``: single file *or* directory (walked as a project).
     4. ``auto_project``: walk upward from ``source`` to find a project
        root, then collect text from the whole tree.
-    5. Auto-detect a sibling source matching :data:`AUTO_VOCAB_SOURCES`.
-    6. Empty list: no vocabulary available.
+    5. A caption sibling (``.vtt`` / ``.srt`` / ``.txt``) sharing the
+       source's stem, except ``output``. A caption track contributes its cue
+       text only, read through :func:`_vtt.parse`.
+    6. Auto-detect a sibling source matching :data:`AUTO_VOCAB_SOURCES`.
+    7. Empty list: no vocabulary available.
 
     Parameters
     ----------
@@ -402,6 +426,10 @@ def resolve_vocab_terms(
         File or directory supplied by ``--vocab-from``.
     auto_project : bool, optional
         When ``True``, walk upward from ``source`` to discover a project root.
+    output : Path or None, optional
+        The file the caller is about to write. A sibling at that path is the
+        previous run's output, never a source: reading it would feed the
+        last transcript into the next prompt and change the cache key.
 
     Returns
     -------
@@ -423,18 +451,23 @@ def resolve_vocab_terms(
             text = vocab_from.read_text(encoding="utf-8")
         return extract_vocabulary(text)
 
+    if auto_project:
+        root: Path | None = find_project_root(source.parent)
+        if root is not None:
+            return extract_vocabulary(collect_project_text(root))
+
     # Subtitle siblings: for audio / video sources, a prior transcript or
     # caption file (``.vtt`` / ``.srt`` / ``.txt``) sharing the source's
     # stem is the highest-signal vocabulary available.
     for ext in (".vtt", ".srt", ".txt"):
         sibling = source.with_suffix(ext)
-        if sibling.is_file() and sibling != source:
-            return extract_vocabulary(sibling.read_text(encoding="utf-8"))
-
-    if auto_project:
-        root: Path | None = find_project_root(source.parent)
-        if root is not None:
-            return extract_vocabulary(collect_project_text(root))
+        if not sibling.is_file() or sibling == source:
+            continue
+        if output is not None and sibling.resolve() == output.resolve():
+            continue
+        text = _caption_text(sibling)
+        if text:
+            return extract_vocabulary(text)
 
     for name in AUTO_VOCAB_SOURCES:
         sibling = source.parent / name
