@@ -67,6 +67,28 @@ def test_der_without_reference_speech_is_a_400() -> None:
     assert client.post("/v1/metrics/der", json=body).status_code == 400
 
 
+def test_too_many_der_segments_is_a_422() -> None:
+    # Unbounded, a list of millions of segments was parsed and then scored
+    # frame by frame before any answer came back.
+    from sprezzature_audio.api import MAX_DER_SEGMENTS
+
+    one = {"speaker": "a", "start": 0, "end": 1}
+    body = {"reference": [one] * (MAX_DER_SEGMENTS + 1), "hypothesis": [one]}
+    assert client.post("/v1/metrics/der", json=body).status_code == 422
+
+
+def test_too_many_der_speakers_is_a_422() -> None:
+    # The label mapping is cubic in the number of speakers, and each frame
+    # holds one bit per speaker.
+    from sprezzature_audio.api import MAX_DER_SPEAKERS
+
+    crowd = [{"speaker": f"s{i}", "start": i, "end": i + 1} for i in range(MAX_DER_SPEAKERS + 1)]
+    body = {"reference": [{"speaker": "a", "start": 0, "end": 1}], "hypothesis": crowd}
+    response = client.post("/v1/metrics/der", json=body)
+    assert response.status_code == 422
+    assert "speakers" in response.text
+
+
 def test_wer_without_reference_words_is_a_400() -> None:
     body = {"reference": "", "hypothesis": "a b"}
     assert client.post("/v1/metrics/wer", json=body).status_code == 400

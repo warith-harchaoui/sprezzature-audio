@@ -131,6 +131,16 @@ MAX_DOCUMENT_CHARS: int = 10_000_000
 #: and the command line, which has no such ceiling, is the place to go.
 MAX_WER_CELLS: int = 100_000_000
 
+#: Most segments one side of a DER request holds. A day of one-second turns
+#: is 86 400; past this the body is not a recording, and the scorer walks
+#: every segment frame by frame before it answers.
+MAX_DER_SEGMENTS: int = 100_000
+
+#: Most distinct speaker labels one side of a DER request holds. The label
+#: mapping is cubic in this number and each frame carries one bit per
+#: speaker; a hundred covers a parliament sitting.
+MAX_DER_SPEAKERS: int = 100
+
 
 class ConvertRequest(BaseModel):
     """Body for ``POST /v1/captions/convert``."""
@@ -221,12 +231,27 @@ class AuditRequest(BaseModel):
 class DerRequest(BaseModel):
     """Body for ``POST /v1/metrics/der``."""
 
-    reference: list[Segment] = Field(description="Ground-truth speaker segments.")
-    hypothesis: list[Segment] = Field(description="System speaker segments.")
+    reference: list[Segment] = Field(
+        max_length=MAX_DER_SEGMENTS, description="Ground-truth speaker segments."
+    )
+    hypothesis: list[Segment] = Field(
+        max_length=MAX_DER_SEGMENTS, description="System speaker segments."
+    )
     collar: bool = Field(
         default=True,
         description="Apply the standard 250 ms forgiveness collar around reference boundaries.",
     )
+
+    @model_validator(mode="after")
+    def _few_enough_speakers(self) -> DerRequest:
+        for side in ("reference", "hypothesis"):
+            labels = {segment.speaker for segment in getattr(self, side)}
+            if len(labels) > MAX_DER_SPEAKERS:
+                raise ValueError(
+                    f"{side} names {len(labels)} speakers, past the {MAX_DER_SPEAKERS} "
+                    "this scorer maps"
+                )
+        return self
 
 
 def _cues_or_400(text: str) -> list[dict[str, Any]]:
