@@ -383,7 +383,9 @@ def match_speakers(
 @click.option(
     "--refs",
     "refs_dir",
-    type=click.Path(path_type=Path),
+    # A misspelt folder is refused here: read as "no references", it let
+    # every speaker keep its anonymous id and the run report success.
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
     default=None,
     help="Directory of reference WAVs (filename stem = speaker name).",
 )

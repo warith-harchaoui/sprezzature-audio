@@ -108,3 +108,15 @@ def test_an_unreadable_recording_is_refused_before_the_model_loads(
     code = identify.main([str(turns), "--audio", str(_silence(tmp_path / "talk.wav"))])
     assert code == 1
     assert loaded == []
+
+
+def test_a_misspelt_refs_folder_is_a_usage_error(tmp_path: Path, monkeypatch) -> None:
+    # A typo in --refs used to give an empty reference set: every speaker
+    # kept its anonymous id and the run reported success.
+    turns = tmp_path / "talk.diarization.json"
+    turns.write_text('[{"start": 0, "end": 1, "speaker": "speaker_0"}]', encoding="utf-8")
+    _no_model(monkeypatch)
+    audio = _silence(tmp_path / "talk.wav")
+    with pytest.raises(SystemExit) as exc:
+        identify.main([str(turns), "--audio", str(audio), "--refs", str(tmp_path / "voicse")])
+    assert exc.value.code == 2
